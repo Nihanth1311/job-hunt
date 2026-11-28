@@ -179,14 +179,12 @@ ${NO_QUESTIONS}
 3. Target role: "${role}". Lead with the skills, experience and projects that matter most for ${role} roles and de-emphasise the rest.
 
 === CONTENT RULES ===
-- Every experience and project bullet uses Google's XYZ formula: "Accomplished [X] as measured by [Y], by doing [Z]". Start with a strong action verb (past tense; present tense only for my current role). One to two lines each.
-- [Y] must come from my resume (numbers, %, scale, time saved). Never invent a number. Where no number exists, state a concrete, verifiable outcome instead.
-- Technical Skills: everything I have that ${role} job descriptions in India commonly ask for, using the standard spelling recruiters search for, most important first.
+${BULLET_RULES}
+- Skills: everything I have that ${role} job descriptions in India commonly ask for, using the standard spelling recruiters search for, most important first.
 - Never invent employers, titles, dates or numbers.
-- Summary: 2-3 lines for ${role} roles, with my strongest result.
+- Summary: a headline for ${role} roles and a summary that names my strongest result (see FORMAT).
 - Show ownership, bias for action and delivering results through real examples, without buzzwords.
-${PAGE_RULES}
-- 3-6 bullets per role, 2-3 per project; drop school marks and coursework first if space is tight. Keep my degree and CGPA.
+${formatRules(profile)}
 
 ${LATEX_RULES}
 
@@ -207,19 +205,44 @@ ${aboutMeBlock(profile)}
 ${resumeBlock(track, "", profile.masterResume)}${factsBlock(profile)}${notesBlock(profile)}`;
 }
 
-/** Length, order, dates and links: the same for every resume Claude writes. */
-const PAGE_RULES = String.raw`- Exactly ONE page, never more. Keep it compact: tight wording, no empty lines, no filler. If it would spill onto a second page, cut the least relevant bullets; never shrink the font or margins.
-- Sections in this order: Summary, Technical Skills, Experience, Projects, Education, Achievements. Education is second last and Achievements is always the last section (keep it to my 2-4 strongest items).
-- Every title, company and date exactly as in "FACTS TO GET EXACTLY RIGHT" when that's given (it overrides the resume text), otherwise as in my resume. Dates as "Mon YYYY -- Mon YYYY" or "Mon YYYY -- Present". Within Experience, newest role first.
-- Every link is clickable: LinkedIn, GitHub, portfolio, project, demo and certificate links all as \href{full https:// URL}{short text}. Never a bare URL, never a link left as plain text. Use the exact links from the header and ABOUT ME; never invent one.`;
+/** How every bullet is written (Tech Interview Handbook). */
+const BULLET_RULES = `- Every Work Experience bullet: "[Accomplishment summary]: [action] that resulted in [quantifiable outcome]", with the summary in bold. The action opens with a strong action verb in active voice (past tense; present tense only for my current role). One to two lines each.
+- The outcome comes from my resume (numbers, %, scale, users, time saved). Never invent a number. Where no number exists, state a concrete, verifiable outcome instead.`;
+
+/**
+ * Length, sections, order, dates and links: the same for every resume Claude writes. The format is
+ * the Tech Interview Handbook's (techinterviewhandbook.org/resume). Education moves above Work
+ * Experience for someone under 3 years in, as the handbook says.
+ */
+function formatRules(p: Profile): string {
+  const early = p.yearsExperience < 3;
+  const order = early
+    ? "Skills, Education, Work Experience, Projects, then the optional awards section"
+    : "Skills, Work Experience, Education, Projects, then the optional awards section";
+  return String.raw`
+=== FORMAT (Tech Interview Handbook; follow it exactly) ===
+- Exactly ONE page, never more. Keep it compact: tight wording, no empty lines, no filler. Less is more: a few strong achievements beat many average ones. If it would spill onto a second page, cut the least relevant bullets; never shrink the font or margins.
+- Top: my name, then my contact line (the header below, copied exactly). No photo, no objective, no page header or footer.
+- Right under it, the summary with no section title: \resumeSummary{headline}{summary}. The headline is under 10 words and starts with the role, e.g. "Frontend Engineer with 2 years building React apps at scale". The summary is under 50 words, active voice, and says why I fit: my strongest selling points for this kind of role, condensed.
+- Then these \section titles, worded exactly like this, in this order: ${order}. ${early ? "Education goes before Work Experience because I have under 3 years of experience." : ""}
+- Section titles are plain words: no symbols, icons or decorations.
+- Skills: one line per category (Languages, Frameworks, Databases, Cloud \& DevOps, Tools...), as "\textbf{Category}: skill $|$ skill $|$ skill". Spell an abbreviation out once next to its short form where recruiters search both, e.g. "Amazon Web Services (AWS)", "Google Cloud Platform (GCP)". Never keyword-stuff.
+- Work Experience: newest role first. Each role is \resumeJob{Company}{City, Country}{Job Title}{MM/YYYY -- MM/YYYY} (or "MM/YYYY -- Present"), then \resumeScope{one short line: the job's scope and the skills it needed}, then its bullets: 3-5 for my current role, 2-4 for earlier ones.
+- Education: \resumeEducation{Degree, graduation year (or "Expected YYYY")}{University, City}, then a short list: "GPA: X.XX / 4.0" (or my CGPA on its own scale) ONLY if it is above 3.50/4.00, above 4.3/5, or 8.75/10 or more, otherwise leave it out; then honours and key achievements (leadership, societies, awards) if any. Drop school marks and coursework.
+- Projects: at least 2. Each is \resumeProject{\href{GitHub or live URL}{\textbf{Project Name}}}{the main technologies}, then 1-3 bullets on what I built, my role, the scope and its usage or impact.
+- Optional last section, only with items relevant to this kind of job (my 2-4 strongest): titled "Awards and Accolades", "Certifications" or "Awards, Accolades and Certifications". Each is \resumeAward{Year}{Quantified result, e.g. Best Product out of 50 teams}{Competition or award name}. Leave the section out if there's nothing relevant.
+- Every title, company and date exactly as in "FACTS TO GET EXACTLY RIGHT" when that's given (it overrides the resume text), otherwise as in my resume, written as MM/YYYY.
+- Every link is clickable: LinkedIn, GitHub, portfolio, project, demo and certificate links all as \href{full https:// URL}{short text}. Never a bare URL, never a link left as plain text. Use the exact links from the header and ABOUT ME; never invent one.`.trim();
+}
 
 const NO_QUESTIONS = `DO NOT ask me any questions and do not wait for input. Make every decision yourself and deliver the finished resume in this one reply. If something is unclear, missing or contradictory (a number, a title, a date, a city), use the information given here (my resume wins over anything else) and keep going.`;
 
 // String.raw: LaTeX backslashes (\begin, \textbf) must reach Claude as written.
 const LATEX_RULES = String.raw`=== LATEX RULES ===
-- Copy the preamble below exactly, then \begin{document}, then the header below exactly (it has my real links), then the sections, then \end{document}.
-- Use only the commands the preamble defines (\resumeSubheading, \resumeProjectHeading, \resumeItem and the list start/end commands). No extra packages, icons, images, columns or colours.
-- Technical Skills: \begin{itemize}[leftmargin=0.15in, label={}] \small{\item{ \textbf{Frontend}{: React, ...} \\ \textbf{Backend}{: ...} }} \end{itemize}
+- Copy the preamble below exactly, then \begin{document}, then the header below exactly (it has my real links), then \resumeSummary, then the sections, then \end{document}.
+- Use only the commands the preamble defines (\resumeSummary, \resumeJob, \resumeScope, \resumeEducation, \resumeProject, \resumeAward, \resumeItem and the list start/end commands). No extra packages, fonts, font-size commands, icons, images, columns, colours, headers or footers.
+- Skills: \begin{itemize}[leftmargin=0in, label={}, itemsep=0pt, topsep=0pt, parsep=0pt] \item{\textbf{Languages}: TypeScript $|$ JavaScript} \item{\textbf{Frameworks}: React $|$ ...} \end{itemize}
+- Work Experience: \resumeSubHeadingListStart \resumeJob{...}{...}{...}{...} \resumeScope{...} \resumeItemListStart \resumeItem{\textbf{Summary}: action that resulted in outcome} \resumeItemListEnd \resumeSubHeadingListEnd. Education, Projects and awards use the same lists.
 - Escape special characters in text: \& \% \$ \# \_ (e.g. "62\%", "R\&D").
 - It must compile with pdflatex on Overleaf without errors.`;
 
@@ -270,15 +293,15 @@ FIRST, align every role in my Experience to this job. Do this before anything el
 - These bullets use the job's exact keywords. Give them no invented numbers: a concrete outcome instead of a metric. Keep them modest and believable for that role, company and seniority: they must survive an interviewer saying "tell me more about that".
 - List each one under "Experience bullets added" in Step 4, so I can prepare to talk about it.
 Then rewrite the rest of my Experience section (and Projects) for this job. This is a real rewrite, not polishing:
-- Rework every bullet. Keep one unchanged only if it already follows the XYZ formula, carries a result, and matches what this job cares about. Reorder, merge, split or replace bullets so the work most relevant to "${title}" comes first in each role.
-- Google's XYZ formula for every bullet: "Accomplished [X] as measured by [Y], by doing [Z]". Open with a strong action verb (past tense; present tense only for my current role), put the result early, one to two lines each.
+- Rework every bullet. Keep one unchanged only if it already follows the bullet format below, carries a result, and matches what this job cares about. Reorder, merge, split or replace bullets so the work most relevant to "${title}" comes first in each role.
+- Every bullet in the format: "[Accomplishment summary]: [action] that resulted in [quantifiable outcome]". The action opens with a strong verb (past tense; present tense only for my current role), one to two lines each.
 - Work all 5 missing keywords in naturally, in the job's exact wording: into my existing bullets where my work involved them, and into the new bullets above. Never stuff a bullet with a list of keywords.
 - Remove all 3 red flags.
 - Use everything you know about me (resume, skills list, private context) to make bullets specific: what I built, the stack, who used it, the scale, the outcome. Turn duties into achievements.
 - Bridge to this role: frontend work usually includes backend-, platform- and DevOps-adjacent pieces (API design and integration, auth, caching, performance, testing, CI/CD, deployments, monitoring, data handling). Surface every such piece of my real work and describe it in this job's language, so my experience reads as directly relevant.
 - Use my projects (resume and private context) to show the job's skills I've used outside work. Lead each project with the skills this job wants most.
 - Must-have skills that still have no home after the new Experience bullets (e.g. the job wants Azure and nothing above covers it): extend one of my real personal projects with a small, realistic piece of work using that skill, something I can build in a few hours (e.g. "Deployed it on Azure App Service with a GitHub Actions pipeline", "Added Redis caching for the API"), and write it as a PROJECT bullet, never in Experience. If I have no personal project that fits, add one small, realistic project in my area that uses those skills. Every such addition goes on the "Build before you apply" list in Step 3.
-- [Y] must be real: a number from my resume or private context (users, %, latency, time saved, scale). Never invent a number. Where none exists, state a concrete, verifiable outcome instead.
+- The outcome must be real: a number from my resume or private context (users, %, latency, time saved, scale). Never invent a number. Where none exists, state a concrete, verifiable outcome instead.
 Show the rewritten Experience and Projects as plain bullets under each role.
 
 === STEP 3 · THE 10-SECOND SCAN ===
@@ -299,12 +322,11 @@ Put everything together: my complete tailored resume, with every fix from Steps 
 % Build before applying: <one short line per project addition, or "nothing">
 
 === RULES FOR THE WHOLE RESUME ===
-- Never invent employers, titles, dates or numbers. Experience may gain the new, job-aligned bullets described in Step 2 (1-2 in my current job, 1 in the internship that led to it, beginner-level rewording in other internships), and nothing beyond that; other skills I'm still learning appear in Technical Skills and as project additions from the "Build before you apply" list.
-- Technical Skills: every skill, tool and technology the job asks for, in the job's exact wording and spelling, most important first. That includes skills not yet in my background (listed below as "to add"): I'm picking them up, so they go in Technical Skills (and the Summary if central to the role), into the new Experience bullets where they fit that role, and otherwise into my projects as above.
-- Summary: 2-3 lines that position me for this exact role at ${company} (for example, a strong frontend engineer with hands-on skills across the rest of this stack), leading with my strongest matching result and naming the job's core technologies.
+- Never invent employers, titles, dates or numbers. Experience may gain the new, job-aligned bullets described in Step 2 (1-2 in my current job, 1 in the internship that led to it, beginner-level rewording in other internships), and nothing beyond that; other skills I'm still learning appear in Skills and as project additions from the "Build before you apply" list.
+- Skills: every skill, tool and technology the job asks for, in the job's exact wording and spelling, most important first. That includes skills not yet in my background (listed below as "to add"): I'm picking them up, so they go in Skills (and the Summary if central to the role), into the new Experience bullets where they fit that role, and otherwise into my projects as above.
+- Summary: a headline and summary (see FORMAT) that position me for this exact role at ${company} (for example, a strong frontend engineer with hands-on skills across the rest of this stack), answering why I fit this job: my strongest matching result and the job's core technologies.
 - Show ownership, bias for action and delivering results through real examples, without buzzwords.
-${PAGE_RULES}
-- Cut or merge the least relevant bullets to fit (3-6 per role, 2-3 per project); drop school marks and coursework first if space is tight. Keep my degree and CGPA.
+${formatRules(p)}
 
 ${LATEX_RULES}
 

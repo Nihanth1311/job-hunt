@@ -464,6 +464,20 @@ Achievements always last; every link a clickable `\href`.
 **Lesson:** "one source of truth" is per question: the latest facts live in one place, the
 wording for a role in another.
 
+### Resumes in the Tech Interview Handbook format
+**Change** ([latex.ts](../src/shared/core/latex.ts), [prompts.ts](../src/shared/core/prompts.ts)):
+every resume Claude writes now follows [techinterviewhandbook.org/resume](https://www.techinterviewhandbook.org/resume/).
+One page, 0.5in margins, Helvetica (Arial's twin) at 10pt or more, no page header or footer.
+Name and contact line (phone, location, email, LinkedIn, then GitHub) at the top, then a
+headline under 10 words and a summary under 50. Sections titled Skills ("Category: a | b"),
+Work Experience ("Company, Location | Title | MM/YYYY - MM/YYYY", a scope line, then
+"**Summary**: action that resulted in outcome" bullets), Education (GPA only above 3.5/4 or
+8.75/10), Projects (at least 2, linked) and an optional "Awards and Accolades"
+("Year | Result | Award"). Education goes above Work Experience under 3 years of experience
+(Profile → years of experience).
+**Lesson:** put the format in the template's commands (`\resumeJob`, `\resumeAward`), not only in
+the prompt's words: Claude can't drift from a layout it fills in.
+
 ### Caterpillar's sponsorship, relatives and citizenship questions
 **Problem:** Caterpillar asked three questions and the helper missed all of them:
 - "Are you related by blood or by marriage or do you have a close personal relationship…": no

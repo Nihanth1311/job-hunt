@@ -201,7 +201,7 @@ export function TailorResume({
                 hiring manager spots in 10 seconds.
               </li>
               <li>
-                <b className="text-ink">Rewrites your experience</b> with Google&apos;s XYZ formula, working those keywords in and removing
+                <b className="text-ink">Rewrites your experience</b> in the Tech Interview Handbook&apos;s bullet format, working those keywords in and removing
                 the red flags.
               </li>
               <li>

@@ -1,7 +1,7 @@
 import type { Profile } from "../types";
 
 // The LaTeX resume Claude fills in. Fixed here (not left to Claude) so every tailored resume
-// compiles the same way: one column, real text (pdfgentounicode) so ATS parsers can read it.
+// compiles the same way, in the Tech Interview Handbook's format.
 
 /** Escape text for LaTeX body text. */
 export function texEscape(s: string): string {
@@ -38,59 +38,68 @@ export function profileLinks(p: Profile): ProfileLinks {
 
 const display = (url: string) => url.replace(/^https?:\/\/(www\.)?/i, "");
 
-/** The finished header block, so names, links and phone are always exactly right. */
+/**
+ * The finished header block, so names, links and phone are always exactly right. Tech Interview
+ * Handbook order: name at the very top, then phone, location, email and LinkedIn (the must-haves),
+ * then GitHub and other profiles, divided by "|". It's body text, never a page header or footer.
+ */
 export function latexHeader(p: Profile): string {
   const { linkedin, github, other } = profileLinks(p);
   const parts = [
     p.phone.trim() && texEscape(p.phone.trim()),
+    p.location.trim() && texEscape(p.location.trim()),
     p.email.trim() && `\\href{mailto:${p.email.trim()}}{${texEscape(p.email.trim())}}`,
     linkedin && `\\href{${linkedin}}{${texEscape(display(linkedin))}}`,
     github && `\\href{${github}}{${texEscape(display(github))}}`,
     ...other.map((u) => `\\href{${u}}{${texEscape(display(u))}}`),
-    p.location.trim() && texEscape(p.location.trim()),
   ].filter(Boolean);
   return `\\begin{center}
-  {\\Huge \\scshape ${texEscape(p.name.trim() || "Your Name")}} \\\\ \\vspace{2pt}
-  \\small ${parts.join(" $|$ ")}
+  {\\Huge \\bfseries ${texEscape(p.name.trim() || "Your Name")}} \\\\ \\vspace{3pt}
+  ${parts.join(" $|$ ")}
 \\end{center}`;
 }
 
-export const LATEX_PREAMBLE = String.raw`\documentclass[letterpaper,10.5pt]{article}
-\usepackage[empty]{fullpage}
+/**
+ * Tech Interview Handbook format (techinterviewhandbook.org/resume): one page, one column, 0.5in
+ * margins, a standard font (Helvetica, Arial's twin) at 10pt or more everywhere, no page header or
+ * footer, plain section titles. pdfgentounicode keeps the text real, so ATS parsers can read it.
+ */
+export const LATEX_PREAMBLE = String.raw`\documentclass[letterpaper,10pt]{article}
+\usepackage[letterpaper,margin=0.5in]{geometry}
 \usepackage{titlesec}
 \usepackage{enumitem}
 \usepackage[hidelinks]{hyperref}
 \usepackage[T1]{fontenc}
-\usepackage{lmodern}
-\usepackage{tabularx}
+\usepackage{helvet}
+\renewcommand{\familydefault}{\sfdefault}
 \input{glyphtounicode}
 \pdfgentounicode=1
 
-\addtolength{\oddsidemargin}{-0.55in}
-\addtolength{\evensidemargin}{-0.55in}
-\addtolength{\textwidth}{1.1in}
-\addtolength{\topmargin}{-0.6in}
-\addtolength{\textheight}{1.2in}
+\pagestyle{empty}
 \raggedbottom
 \raggedright
-\setlength{\tabcolsep}{0in}
+\setlength{\parindent}{0pt}
 
-\titleformat{\section}{\vspace{-6pt}\scshape\raggedright\large\bfseries}{}{0em}{}[\titlerule\vspace{-4pt}]
+\titleformat{\section}{\raggedright\large\bfseries}{}{0em}{}[\titlerule]
+\titlespacing*{\section}{0pt}{6pt}{3pt}
 
-\newcommand{\resumeItem}[1]{\item\small{#1\vspace{-2pt}}}
-\newcommand{\resumeSubheading}[4]{\vspace{-2pt}\item
-  \begin{tabular*}{\textwidth}[t]{l@{\extracolsep{\fill}}r}
-    \textbf{#1} & #2 \\
-    \textit{\small #3} & \textit{\small #4} \\
-  \end{tabular*}\vspace{-6pt}}
-\newcommand{\resumeProjectHeading}[2]{\item
-  \begin{tabular*}{\textwidth}{l@{\extracolsep{\fill}}r}
-    \small #1 & \small #2 \\
-  \end{tabular*}\vspace{-6pt}}
-\newcommand{\resumeSubHeadingListStart}{\begin{itemize}[leftmargin=0.15in, label={}]}
+% Headline (under 10 words, starts with the role) and summary (under 50 words), no section title.
+\newcommand{\resumeSummary}[2]{{\large\bfseries #1}\par\vspace{1pt}#2\par}
+% Work Experience: [Company], [Location] | [Job Title] | [MM/YYYY] - [MM/YYYY or Present]
+\newcommand{\resumeJob}[4]{\vspace{2pt}\item \textbf{#1}, #2 $|$ \textbf{#3} $|$ #4}
+% One line under a job: its scope and the skills it needed.
+\newcommand{\resumeScope}[1]{\\ \textit{#1}}
+% Education: [Degree], [Year] / [University], [Location]
+\newcommand{\resumeEducation}[2]{\vspace{2pt}\item \textbf{#1} \\ #2}
+% Projects: [linked name] | [stack]
+\newcommand{\resumeProject}[2]{\vspace{2pt}\item #1 $|$ #2}
+% Awards: [Year] | [Quantified result] | [Competition or award]
+\newcommand{\resumeAward}[3]{\item #1 $|$ #2 $|$ #3}
+\newcommand{\resumeItem}[1]{\item #1}
+\newcommand{\resumeSubHeadingListStart}{\begin{itemize}[leftmargin=0in, label={}, itemsep=0pt, topsep=0pt]}
 \newcommand{\resumeSubHeadingListEnd}{\end{itemize}}
-\newcommand{\resumeItemListStart}{\begin{itemize}[leftmargin=0.15in, itemsep=1pt]}
-\newcommand{\resumeItemListEnd}{\end{itemize}\vspace{-4pt}}`;
+\newcommand{\resumeItemListStart}{\begin{itemize}[leftmargin=0.18in, label=\textbullet, itemsep=0pt, topsep=1pt, parsep=0pt]}
+\newcommand{\resumeItemListEnd}{\end{itemize}}`;
 
 /** Does this saved resume hold LaTeX (rather than Markdown)? */
 export function isLatex(content: string): boolean {
@@ -164,7 +173,7 @@ export function markdownToLatex(md: string): string {
   const flushHeader = () => {
     if (!header) return;
     const [name, ...rest] = header;
-    body.push(`\\begin{center}\n  {\\Huge \\scshape ${inlineTex(name)}} \\\\ \\vspace{2pt}\n  \\small ${rest.map(inlineTex).join(" \\\\ ")}\n\\end{center}`);
+    body.push(`\\begin{center}\n  {\\Huge \\bfseries ${inlineTex(name)}} \\\\ \\vspace{3pt}\n  ${rest.map(inlineTex).join(" \\\\ ")}\n\\end{center}`);
     header = null;
   };
 
@@ -192,7 +201,7 @@ export function markdownToLatex(md: string): string {
     } else if (bullet) {
       if (!inList) body.push("\\begin{itemize}[leftmargin=0.15in, itemsep=1pt, topsep=2pt]");
       inList = true;
-      body.push(`  \\item \\small ${inlineTex(bullet[1])}`);
+      body.push(`  \\item ${inlineTex(bullet[1])}`);
     } else if (/^\s*(---+|\*\*\*+)\s*$/.test(line)) {
       closeList();
     } else if (line.trim()) {
