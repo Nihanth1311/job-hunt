@@ -249,9 +249,10 @@ const LATEX_RULES = String.raw`=== LATEX RULES ===
 
 /**
  * The master tailoring prompt. One message in; Claude works through a recruiter's process in the
- * open (score, missing keywords, red flags), first adds job-aligned bullets to every role (1-2 in
- * the current job, 1 in the internship that led to it, beginner-level rewording in other internships,
- * listed first in each role), then rewrites the rest for real, re-checks it the
+ * open (score, missing keywords, red flags), first adds job-aligned bullets to every role (2-3 in
+ * the current job that cover the job's must-have tools such as Nginx or AWS, 1 in the internship
+ * that led to it, hands-on work of the job's kind plus cloud/Kubernetes exposure in other
+ * internships, listed first in each role), then rewrites the rest for real, re-checks it the
  * way an ATS and a rushed hiring manager would, and ends with the finished LaTeX resume.
  * The app keeps only the LaTeX block when you paste the reply back.
  */
@@ -276,7 +277,7 @@ function tailorPrompt(job: JobInput, a: Analysis, track: Track, baseResume: stri
 
   return `Act as a senior recruiter at ${company}, hiring for "${title}". You have read thousands of resumes for this exact role and you know what ${company}'s hiring managers and ATS screen for. Your goal: make me the strongest possible candidate for this job, with a final match score of 85/100 or higher. Take my resume (below) against the job description (below) through the four steps that follow, in order, and show the result of each step. Everything you need about me is in this message.
 
-${a.category === "frontend" ? "My background is frontend, which this role centres on, and I'm actively learning the rest of the stack" : "My background is mostly frontend, and I'm actively learning the rest of this stack"}, so close the gap aggressively: the skills section includes everything the job asks for, EVERY role in my Experience is aligned to this job with new bullets (see "First" in Step 2; an Experience section that doesn't show the job's core skills is rejected at the first screen), and must-have skills that still have no home go into my personal projects as small additions I'll build before applying.
+${a.category === "frontend" ? "My background is frontend, which this role centres on, and I'm actively learning the rest of the stack" : "My background is mostly frontend, and I'm actively learning the rest of this stack"}, so close the gap aggressively: the skills section includes everything the job asks for, EVERY role in my Experience is aligned to this job with new bullets (see "First" in Step 2; an Experience section that doesn't show the job's core skills is rejected at the first screen). The job's must-have tools and platforms go into my current job as work I did there, my internships show hands-on work of the kind this job does plus exposure to its cloud and infrastructure tools, and only must-haves that still have no home go into my personal projects as small additions I'll build before applying.
 
 DO NOT ask me any questions and do not wait for input: deliver all four steps in this one reply. If something is unclear or missing, use what's given here (my resume wins over anything else) and keep going. Keep Steps 1 and 3 tight: bullets, no essays.
 
@@ -288,11 +289,11 @@ Analyse my CURRENT resume against the job description, exactly as you would for 
 
 === STEP 2 · REWRITE MY EXPERIENCE ===
 FIRST, align every role in my Experience to this job. Do this before anything else in this step, and put these bullets FIRST in each role, because recruiters and the ATS read the top of each role first:
-- My current (or most recent) full-time job: add 1-2 NEW bullets that show this job's most important skills and responsibilities, written as work that fits that company, product and my level there.
+- My current (or most recent) full-time job: add 2-3 NEW bullets that show this job's most important skills and responsibilities, written as work that fits that company, product and my level there. They must cover the job's must-have tools and platforms, including ones not yet on my resume, as hands-on work I did on that product: e.g. the job asks for Nginx and AWS → "Configured Nginx as a reverse proxy and load balancer for the platform's services", "Deployed and monitored services on AWS (EC2, S3, CloudWatch)". Name the tool, what I did with it and what it was for, at a scope that fits my level (set up, configured, deployed, worked with), not "led" or "architected".
 - The internship that led into that job (same company, e.g. "Intern (converted to full-time)"): add 1 NEW bullet that shows this job's skills, at intern level.
-- Every other internship: rewrite its bullets toward this job, at beginner level: exposure and assisting, not ownership ("Gained hands-on exposure to…", "Assisted the team in…", "Contributed to…"). Keep its real company, title and dates.
+- Every other internship: rewrite it as hands-on work of the kind this job does, at intern scope: e.g. for a backend role, building APIs, services and database work as a backend developer intern; for a frontend role, UI work. Add one bullet on exposure to the job's cloud, container and DevOps tools that fit that company ("Gained exposure to cloud deployments on AWS, Docker and Kubernetes while shipping…"). Keep its real company, title and dates; the work in the bullets, not the title, shows the role.
 - These bullets use the job's exact keywords. Give them no invented numbers: a concrete outcome instead of a metric. Keep them modest and believable for that role, company and seniority: they must survive an interviewer saying "tell me more about that".
-- List each one under "Experience bullets added" in Step 4, so I can prepare to talk about it.
+- List each one under "Experience bullets added" in Step 4, and every tool they claim that isn't already on my resume or skills list under "Skills to brush up on before interviews", so I can prepare to talk about it.
 Then rewrite the rest of my Experience section (and Projects) for this job. This is a real rewrite, not polishing:
 - Rework every bullet. Keep one unchanged only if it already follows the bullet format below, carries a result, and matches what this job cares about. Reorder, merge, split or replace bullets so the work most relevant to "${title}" comes first in each role.
 - Every bullet in the format: "[Accomplishment summary]: [action] that resulted in [quantifiable outcome]". The action opens with a strong verb (past tense; present tense only for my current role), one to two lines each.
@@ -323,7 +324,7 @@ Put everything together: my complete tailored resume, with every fix from Steps 
 % Build before applying: <one short line per project addition, or "nothing">
 
 === RULES FOR THE WHOLE RESUME ===
-- Never invent employers, titles, dates or numbers. Experience may gain the new, job-aligned bullets described in Step 2 (1-2 in my current job, 1 in the internship that led to it, beginner-level rewording in other internships), and nothing beyond that; other skills I'm still learning appear in Skills and as project additions from the "Build before you apply" list.
+- Never invent employers, titles, dates or numbers. Experience may gain the new, job-aligned bullets described in Step 2 (2-3 in my current job covering the job's must-have tools, 1 in the internship that led to it, hands-on work of this job's kind plus cloud and infrastructure exposure in other internships), and nothing beyond that; must-haves that still have no home appear in Skills and as project additions from the "Build before you apply" list.
 - Skills: every skill, tool and technology the job asks for, in the job's exact wording and spelling, most important first. That includes skills not yet in my background (listed below as "to add"): I'm picking them up, so they go in Skills (and the Summary if central to the role), into the new Experience bullets where they fit that role, and otherwise into my projects as above.
 - Summary: a headline and summary (see FORMAT) that position me for this exact role at ${company} (for example, a strong frontend engineer with hands-on skills across the rest of this stack), answering why I fit this job: my strongest matching result and the job's core technologies.
 - Show ownership, bias for action and delivering results through real examples, without buzzwords.
