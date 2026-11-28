@@ -823,6 +823,18 @@ alarms are harmless because a person is only fetched when due (the scheduler is
 (recording what happened) turns "it seems broken" into a five-second diagnosis. And when the
 spec says "notify after every fetch", don't quietly add "…if there's news".
 
+### The site loaded from scratch on every visit
+**Problem:** opening the site took 30-60 seconds and then showed a fetch running. **Cause:** the
+alarm clocks came far less often than Render's 15 idle minutes: cron-job.org every 30 minutes,
+and GitHub's "hourly" run really every 6-10 hours. So the server was nearly always asleep, your
+visit woke it, and the fetch that was due hours ago started 20 seconds later, in front of you.
+**Fix** ([scheduler.ts](../src/server/fetching/scheduler.ts)): on Render the server calls its own
+`/api/ping` every 10 minutes, which counts as a visit, so it never sleeps and fetches run on
+time. Because it's now awake all day, the scheduler no longer reads the database every hour:
+only at fixed fetch times and 9 am for the digest, to stay inside Neon's free hours.
+**Lesson:** a free host's sleep rule is part of the design. An alarm that comes less often than
+the sleep timeout keeps nothing awake.
+
 ### Fetch now: start, then check back
 **Problem:** on the phone, "Fetch now" sometimes said *failed*, but the server logs showed every
 fetch finished fine. **Root cause:** the button kept one HTTP request open for the whole 2–4

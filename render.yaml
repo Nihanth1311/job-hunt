@@ -25,8 +25,9 @@ services:
         generateValue: true
       - key: CRON_SECRET # copy this into the GitHub repo secrets too (see docs/DEPLOY-RENDER.md)
         generateValue: true
-      # While awake, the server also checks its own schedule every 10 minutes. It sleeps when idle,
-      # so external alarm clocks wake it too (.github/workflows/fetch.yml, cron-job.org).
+      # The server checks its own schedule every 10 minutes and, on Render, calls its own address
+      # (/api/ping) every 10 minutes so the free plan never puts it to sleep (KEEP_AWAKE=off stops
+      # that). External alarm clocks wake it too, in case it sleeps anyway (.github/workflows/fetch.yml, cron-job.org).
       - key: SCHEDULER
         value: "on"
       - key: MAX_USERS

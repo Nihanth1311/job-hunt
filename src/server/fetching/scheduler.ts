@@ -1,5 +1,5 @@
 import "server-only";
-import { isDue, nextSlot } from "@/shared/core/schedule";
+import { isDue, nextSlot, slotStart } from "@/shared/core/schedule";
 import { allUserIds, cleanup, maybeSendMorningDigest, runFetch, unfinishedFetches } from "./fetcher";
 import { ensureScored } from "../services/jobs";
 import { getPreferences, getState } from "../services/settings";
@@ -49,9 +49,11 @@ export function tick(via = "timer"): Promise<void> {
  */
 async function doTick() {
   try {
-    // Look at the database again at least on every hour: picks up changes made elsewhere (e.g. the
-    // laptop, which shares this database) and keeps the 9 am digest on time.
-    let next = nextSlot(1);
+    // Look at the database again by 9 am India time at the latest, for the morning digest, and
+    // otherwise only at the next fixed fetch time. The server now stays awake all day (keepAwake),
+    // so an hourly look would keep Neon's database awake for hours a day for nothing. A schedule
+    // changed in this app resets the quiet time at once (scheduleChanged in shared/core/schedule.ts).
+    let next = nextDigestCheck();
     for (const userId of await allUserIds()) {
       await ensureScored(userId);
       await unfinishedFetches(userId).catch((e) => console.error("[push]", userId, e));
@@ -70,10 +72,40 @@ async function doTick() {
   }
 }
 
+const HOUR = 3_600_000;
+
+/** The next 9:00 am India time (the morning digest goes out on the first pass after it). */
+function nextDigestCheck(now = Date.now()): number {
+  const nineToday = slotStart(24, now) + 9 * HOUR;
+  return nineToday > now ? nineToday : nineToday + 24 * HOUR;
+}
+
+/**
+ * Keep a free Render server from sleeping: it sleeps after 15 minutes with no incoming requests,
+ * and a sleeping server runs no timers, so fetches waited for an alarm clock (GitHub's hourly one
+ * really arrives every 6-10 hours) or for you to open the site. A request to its own public
+ * address counts as incoming. On only on Render (it sets RENDER=true) unless KEEP_AWAKE=on/off.
+ * Uses about 730 of the 750 free instance hours Render gives a workspace each month.
+ */
+function keepAwake() {
+  const setting = process.env.KEEP_AWAKE;
+  const url = (process.env.APP_URL ?? "").replace(/\/+$/, "");
+  if (setting === "off" || !url || (setting !== "on" && !process.env.RENDER)) return;
+  const ping = () =>
+    fetch(`${url}/api/ping`, { cache: "no-store", signal: AbortSignal.timeout(30_000) }).catch((e) =>
+      console.error("[keep-awake]", e instanceof Error ? e.message : e),
+    );
+  setInterval(() => void ping(), KEEP_AWAKE_MS);
+  console.log("[keep-awake] on");
+}
+
+/** Under Render's 15 idle minutes, with room for a slow request. */
+const KEEP_AWAKE_MS = 10 * 60 * 1000;
+
 /**
  * Runs inside the web server process: every 10 minutes while the server is awake, and once 20
- * seconds after it starts. A free server that sleeps can't rely on this alone (a sleeping process
- * runs no timers), so external alarm clocks also call /api/cron/fetch: GitHub Actions every hour
+ * seconds after it starts. On Render it also keeps the server awake (keepAwake). In case it sleeps
+ * anyway (a deploy, a restart, Render's own maintenance), external alarm clocks also call /api/cron/fetch: GitHub Actions every hour
  * (.github/workflows/fetch.yml) and cron-job.org on the interval set on that site.
  * All of them are safe together: a person is only fetched once per fixed time.
  * Set SCHEDULER=off to disable it, e.g. on a laptop that shares the live site's database, so it
@@ -83,5 +115,6 @@ export function startScheduler() {
   if (g.__jobHuntScheduler) return;
   g.__jobHuntScheduler = setInterval(() => void tick("timer"), TICK_MS);
   setTimeout(() => void tick("startup"), 20_000);
+  keepAwake();
   console.log("[scheduler] started");
 }

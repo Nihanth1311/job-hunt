@@ -2,7 +2,7 @@
 
 - **Render** runs the app from your GitHub repo (free web service).
 - **Neon** is the PostgreSQL database (free).
-- **GitHub Actions** wakes the app every hour (`.github/workflows/fetch.yml`); the app then fetches for each person whose own period is up, because Render's free server sleeps after 15 minutes without visitors. The first visit after a quiet spell takes 30-60 seconds.
+- **GitHub Actions** wakes the app every hour (`.github/workflows/fetch.yml`); the app then fetches for each person whose own period is up, because Render's free server sleeps after 15 minutes without visitors. To stop that, the server calls its own `/api/ping` every 10 minutes (on by default on Render; set `KEEP_AWAKE=off` to stop it), so opening the site is instant and fetches run on time. That keeps one free service up all month: about 730 of the 750 free instance hours Render gives a workspace, so run no other free service in the same workspace.
 
 Use personal accounts only.
 
