@@ -475,6 +475,11 @@ Work Experience ("Company, Location | Title | MM/YYYY - MM/YYYY", a scope line, 
 8.75/10), Projects (at least 2, linked) and an optional "Awards and Accolades"
 ("Year | Result | Award"). Education goes above Work Experience under 3 years of experience
 (Profile → years of experience).
+A first version cut bullets and warned hard against keyword-stuffing, and resume scores fell
+(45, capped): the current job no longer named the job's skills, so the score counted it as
+unrelated experience. The handbook also says to repeat key skills naturally in Work Experience,
+so the prompt now asks for that: the job's scope line names its must-have skills, and the
+current role has 4-6 bullets.
 **Lesson:** put the format in the template's commands (`\resumeJob`, `\resumeAward`), not only in
 the prompt's words: Claude can't drift from a layout it fills in.
 
