@@ -525,6 +525,17 @@ Chrome (Playwright's default is a fake keychain, which can't read them). The hel
 not disguised; the sign-in just happens in a browser nothing is controlling.
 **Lesson:** when a site refuses automation, hand that step to the person, not to a workaround.
 
+### Job boards that ask you to sign in before the form
+**Problem:** OnlyFrontendJobs (Capco's React role) opens on a sign-in screen. The helper took its
+email box for the application, filled it, and "Continue with Google / LinkedIn" failed: Google
+refuses a browser that reports `navigator.webdriver`, and the helper's profile had never signed in
+to Google.
+**Change:** a single-page job whose first page is a sign-in screen is handled like a guided site:
+the helper waits while you sign in and fills the form once it appears. Its message names the fix
+for "Continue with …" buttons, and `npm run helper -- signin` with no address opens Google and
+LinkedIn (it takes several addresses), so one sign-in covers every site that uses them.
+**Lesson:** same as above. Sign in once in ordinary Chrome; never disguise the helper's.
+
 ### Resume names, every resume in one list, rejected jobs cleared
 **What:** resumes are named "role type · company · job title" ("FE · Stripe · Frontend Engineer",
 "BE · Base"); a one-off migration ([0009_rename_resumes.sql](../drizzle/0009_rename_resumes.sql))

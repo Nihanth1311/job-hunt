@@ -3,7 +3,8 @@
 //
 //   npm run helper -- connect <site address> <token>   once, with the command from Settings → Laptop helper
 //   npm run helper                                      whenever you want to apply to jobs
-//   npm run helper -- signin <page address>             sign in to a site that refuses the helper's Chrome
+//   npm run helper -- signin [page address …]           sign in to sites that refuse the helper's Chrome
+//                                                       (none: Google and LinkedIn, for "Continue with …" buttons)
 //
 // It asks the site for work every few seconds, and stops by itself after a while with nothing to
 // do (so it never keeps your free database awake for nothing).
@@ -17,7 +18,7 @@ import { LinkError, Site } from "./api";
 import { CHROME_DIR, FILES_DIR, readConfig, writeConfig } from "./config";
 import { fillForm, waitForForm } from "./fill";
 import { advance, look, type Flow } from "./multipage";
-import { SUBMITTED_TEXT, SUBMITTED_URL } from "./scan";
+import { STATE_JS, SUBMITTED_TEXT, SUBMITTED_URL, type PageState } from "./scan";
 
 /** Ask often while a form is open or something just happened; less when idle. */
 const BUSY_POLL_MS = 3000;
@@ -121,11 +122,15 @@ class Helper {
         const blank = ctx.pages().find((p) => p.url() === "about:blank" && ![...this.open.values()].some((o) => o.page === p));
         const page = blank ?? (await ctx.newPage());
         await page.goto(task.applyUrl, { waitUntil: "domcontentloaded", timeout: 60_000 });
-        const multi = !!task.platform && MULTI_PAGE.includes(task.platform);
+        let multi = !!task.platform && MULTI_PAGE.includes(task.platform);
         if (!multi && !(await waitForForm(page))) {
           await this.site.report(task.runId, "error", "The application form didn't appear. The job may be closed; check the tab in Chrome.");
           return;
         }
+        // A job board that shows a sign-in screen before its form (OnlyFrontendJobs): don't fill the
+        // sign-in boxes as if they were the application. Treat it as a guided site instead: wait
+        // while you sign in, then fill the form when it appears.
+        if (!multi && ((await page.evaluate(STATE_JS).catch(() => null)) as PageState | null)?.gate) multi = true;
         const thanksBefore = SUBMITTED_TEXT.test(await bodyText(page));
         open = { page, task, resumePath, thanksBefore, url: page.url(), filled: [], left: [] };
         if (multi) {
@@ -320,7 +325,7 @@ export function profileInUse(dir: string): boolean {
  * program controls. This opens ordinary Chrome, with the helper's own profile, for you to sign
  * in yourself; when you close it, the helper's Chrome is already signed in.
  */
-async function signIn(url: string) {
+async function signIn(urls: string[]) {
   const chrome = chromePath();
   if (!chrome) {
     console.log("Couldn't find Google Chrome. Install it, then try again.");
@@ -333,7 +338,7 @@ async function signIn(url: string) {
     process.exit(1);
   }
   console.log("Opening Chrome. Sign in there yourself, then quit that Chrome (Cmd+Q) to save it.");
-  const child = spawn(chrome, [`--user-data-dir=${CHROME_DIR}`, "--no-first-run", "--no-default-browser-check", url], { stdio: "ignore" });
+  const child = spawn(chrome, [`--user-data-dir=${CHROME_DIR}`, "--no-first-run", "--no-default-browser-check", ...urls], { stdio: "ignore" });
   await new Promise((done) => child.on("exit", done));
   console.log('Saved. Start the helper again with "npm run helper" and press Autofill; that site is already signed in.');
 }
@@ -356,7 +361,10 @@ function safeSite(site: string): boolean {
 async function main() {
   const [cmd, ...args] = process.argv.slice(2);
   if (cmd === "signin") {
-    await signIn(args[0] && /^https?:\/\//.test(args[0]) ? args[0] : "https://accounts.google.com/");
+    // With no address: Google and LinkedIn, the accounts behind most "Continue with …" buttons.
+    // Signed in to those once, a site's "Continue with Google" works in the helper's Chrome.
+    const urls = args.filter((a) => /^https?:\/\//i.test(a));
+    await signIn(urls.length ? urls : ["https://accounts.google.com/", "https://www.linkedin.com/login"]);
     return;
   }
   if (cmd === "connect") {

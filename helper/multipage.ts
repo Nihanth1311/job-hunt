@@ -98,7 +98,7 @@ export async function advance(flow: Flow): Promise<Outcome> {
     if (s.gate) {
       return out(
         "waiting",
-        "Sign in, or create your account, in the Chrome window. The helper never types passwords or codes; it carries on by itself once you're in. If the site won't let you sign in there, stop the helper and run: npm run helper -- signin <the page's address>",
+        `Sign in, or create your account, in the Chrome window. The helper never types passwords or codes; it carries on by itself once you're in. “Continue with Google / LinkedIn” is refused in the helper's Chrome (it's controlled by a program) until you've signed in to those once: stop the helper and run "npm run helper -- signin" (Google and LinkedIn) or "npm run helper -- signin ${page.url()}" (this site), sign in in the Chrome that opens, quit it (Cmd+Q), then press Autofill again.`,
       );
     }
 
