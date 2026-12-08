@@ -110,7 +110,8 @@ async function poll() {
 /** Ask again a few times soon (you just pressed Autofill in Job Hunt). */
 function pollSoon() {
   void chrome.storage.session.set({ lastPing: Date.now() });
-  for (const ms of [1500, 4000, 8000, 15000, 25000]) setTimeout(() => void poll(), ms);
+  // Soon and often at first (Job Hunt needs a moment to queue it), then less.
+  for (const ms of [600, 1200, 1900, 2700, 3600, 5000, 7000, 10000, 15000, 25000]) setTimeout(() => void poll(), ms);
 }
 
 /** A run to work on: a new one gets its own tab; answers for an open one go to its tab. */

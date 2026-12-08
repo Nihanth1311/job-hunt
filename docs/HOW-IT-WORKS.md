@@ -709,6 +709,30 @@ what the person actually wrote.
 **Lesson:** "it did nothing" has two suspects: it couldn't see the page, or it no longer knew
 which application the page belonged to. Here both were true.
 
+### A faster extension: waiting for things, not for fixed times
+**Problem:** it felt slow to start a form and slow to notice a submitted one. The time went into
+fixed waits:
+- asking Job Hunt for the run at 1.5 s, 4 s, 8 s (the first ask usually came before the run was
+  queued);
+- 1.5 s before looking at a new page, then a full re-read of the form every 2 s;
+- 5 s (2.5 s) after attaching the resume;
+- 1.2 s and 1.5 s after typing into a search box;
+- 2.5 s after every dropdown pick, for a second-level list that usually doesn't exist.
+**Change:**
+- It asks Job Hunt at 0.6, 1.2, 1.9, 2.7… s after you press Autofill.
+- It looks at a page at once, then every 0.6 s with a light check (step, address, number of boxes),
+  and 0.25 s after the page changes (MutationObserver).
+- After an upload it waits until the form stops changing (0.5–2.5 s); Workday keeps its 5 s.
+- Suggestions and lists are taken as soon as they appear.
+- It waits for a second-level list only when the list is still open after the pick.
+- More "you applied" wordings count as submitted.
+**Measured** on the test application (two pages plus a review page, stand-in Job Hunt): pressing
+Autofill to stopped-at-Submit went from 15.5 s to 4.0 s, and Submit to Job Hunt knowing went from
+1.6 s to 0.2 s. The SAP-style page went from 8.5 s to 3.5 s. Stripe's Greenhouse form still fills
+the same 16 boxes.
+**Lesson:** a fixed wait is either too long (slow) or too short (flaky). Wait for the thing itself,
+with a limit.
+
 ### Autofill for Workday and every other company site
 **Problem:** most companies followed here (46 of 94) use Workday, and autofill only knew
 one-page forms, so in practice it couldn't apply to a single job in the feed.

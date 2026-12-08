@@ -30,6 +30,8 @@ export interface FillOptions {
   firstVisit?: boolean;
   /** Test mode: leave the resume out. */
   noUpload?: boolean;
+  /** A Workday form: it reads the resume after the upload, so give it its time before moving on. */
+  workday?: boolean;
 }
 
 const RESUME = /resume|\bcv\b|curriculum/i;
@@ -48,7 +50,7 @@ export async function refuseCookies(d: Driver): Promise<void> {
   const which = await d.cookies().catch(() => "");
   if (!which) return;
   await d.click("[data-jh-cookies]").catch(() => d.innerClick("[data-jh-cookies]").catch(() => {}));
-  await d.wait(600);
+  await d.wait(300);
 }
 
 /**
@@ -87,8 +89,8 @@ export async function fillForm(d: Driver, task: HelperTask, opts: FillOptions = 
       resumeName = d.resumeName;
       uploaded = true;
       filled.push({ label: resumeField.label || "Resume", value: resumeName ?? "resume.pdf" });
-      await d.wait(opts.multipage ? 5000 : 2500); // Workday reads the resume before going on
-      fields = await d.scan();
+      // Workday reads the resume before going on; other forms only need the upload to land.
+      fields = opts.workday ? (await d.wait(5000), await d.scan()) : await settled(d, 500, 2500);
     } catch (e) {
       notes.push(`Couldn't attach your resume (${(e as Error).message.split("\n")[0]}). Attach it in Chrome.`);
     }
@@ -111,7 +113,7 @@ export async function fillForm(d: Driver, task: HelperTask, opts: FillOptions = 
       done.add(f.id);
       await fillField(d, f, ctx, filled, questions, notes, !!opts.firstVisit, plan, dialCode);
     }
-    await d.wait(600);
+    await d.wait(250);
     fields = await d.scan();
   }
 
@@ -201,6 +203,26 @@ async function fillField(
     if (f.kind === "combobox") await d.key("Escape").catch(() => {}); // don't leave its list open over the next question
     questions.push({ label, kind: f.kind, required: f.required, options: options?.length ? options : undefined });
   }
+}
+
+/**
+ * The form after a change (an upload, an answer), once it has stopped changing: the same questions
+ * and values twice in a row, after at least `minMs`, and never longer than `maxMs`.
+ */
+async function settled(d: Driver, minMs: number, maxMs: number): Promise<FormField[]> {
+  const start = Date.now();
+  let fields = await d.scan();
+  let last = JSON.stringify(fields.map((f) => [f.label, f.value, f.hasFile]));
+  let same = 0;
+  while (Date.now() - start < maxMs) {
+    await d.wait(250);
+    fields = await d.scan();
+    const now = JSON.stringify(fields.map((f) => [f.label, f.value, f.hasFile]));
+    same = now === last ? same + 1 : 0;
+    last = now;
+    if (same >= 2 && Date.now() - start >= minMs) break;
+  }
+  return fields;
 }
 
 /** "+91 98480 22338" or "+919848022338" → "98480 22338" / "9848022338": the number without its country code. */
@@ -547,13 +569,12 @@ async function pickInDropdown(d: Driver, f: FormField, answer: string, options: 
     await d.click(sel).catch(() => {});
     await d.fill(sel, "");
     await d.typeInto(sel, answer.slice(0, 40));
-    await d.wait(1200);
-    opts = await d.options(f.id);
+    // Suggestions arrive when they arrive: take them as soon as they're there.
+    opts = await readOptions(d, f, 1500);
     if (!opts.length) {
       // Workday's search boxes search when you press Enter.
       await d.key("Enter");
-      await d.wait(1500);
-      opts = await d.options(f.id);
+      opts = await readOptions(d, f, 2000);
     }
     const first = answer.toLowerCase().split(/[,\s]+/)[0];
     choice = pickOption(answer, opts) ?? opts.find((o) => o.toLowerCase().startsWith(first)) ?? null;
@@ -573,8 +594,9 @@ async function pickInDropdown(d: Driver, f: FormField, answer: string, options: 
   }
   await clickPick(d, opts.indexOf(choice));
   // Some lists have a second level (Workday: "Career Website" → "PUMA Careers Site"): pick there
-  // too, whatever it offers, after it has loaded.
-  const sub = await readOptions(d, f, 2500, opts);
+  // too, whatever it offers, after it has loaded. A list that closed has none: no waiting then.
+  await d.wait(200);
+  const sub = (await d.options(f.id)).length ? await readOptions(d, f, 2500, opts) : [];
   if (sub.length && !sub.includes(choice)) {
     const second = pickOption(answer, sub) ?? sub.find((o) => !/^other\b/i.test(o)) ?? null;
     if (second) {

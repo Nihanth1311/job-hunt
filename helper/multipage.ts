@@ -162,6 +162,7 @@ export async function advance(flow: Flow): Promise<Outcome> {
       resumeDone: flow.resumeDone,
       firstVisit,
       noUpload: !!process.env.HELPER_NO_UPLOAD,
+      workday: WORKDAY_HOST.test(page.url()),
     });
     if (result.uploaded) {
       flow.resumeDone = true;

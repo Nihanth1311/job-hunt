@@ -82,6 +82,16 @@ async function dialogIs(d: Driver, kind: Kind | "", ms = 5000): Promise<SrState 
   }
 }
 
+/** Wait (up to 2 s) for a list to lose an entry, or for a "really delete?" question. */
+async function shorter(d: Driver, kind: Kind, before: number): Promise<SrState | null> {
+  const until = Date.now() + 2000;
+  for (;;) {
+    const s = await state(d);
+    if (!s || s.confirm || s[kind].length < before || Date.now() > until) return s;
+    await d.wait(150);
+  }
+}
+
 export async function fillSmartRecruiters(
   d: Driver,
   task: HelperTask,
@@ -97,13 +107,12 @@ export async function fillSmartRecruiters(
     for (let tries = 0; tries < 12 && s; tries++) {
       const i = s[kind].findIndex((label) => out.replace || !wanted.some((w) => w.kind === kind && norm(label).includes(norm(w.key))));
       if (i < 0) break;
+      const before = s[kind].length;
       await d.click(`[data-jh-sr-del="${kind}:${i}"]`).catch(() => d.innerClick(`[data-jh-sr-del="${kind}:${i}"]`).catch(() => {}));
-      await d.wait(700);
-      s = await state(d);
+      s = await shorter(d, kind, before);
       if (s?.confirm) {
         await d.click("[data-jh-sr-confirm]").catch(() => {});
-        await d.wait(700);
-        s = await state(d);
+        s = await shorter(d, kind, before);
       }
       removed++;
     }

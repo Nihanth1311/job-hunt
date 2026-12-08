@@ -502,7 +502,7 @@ export const isForm = (fields: FormField[]) => fields.some((f) => f.kind === "fi
 
 /** Words on the page once an application has gone through. */
 export const SUBMITTED_TEXT =
-  /application (has been |was )?(successfully )?(submitted|received)|thank(s| you) for (applying|your application|submitting)|we('ve| have) received your application|successfully (applied|submitted)/i;
+  /application (has been |was )?(successfully )?(submitted|received|sent|completed?)|thank(s| you) for (applying|your application|submitting|your interest in joining)|we('ve| have) received your application|successfully (applied|submitted)|you('ve| have) (successfully )?applied/i;
 export const SUBMITTED_URL = /\/(confirmation|thanks|thank-you|thank_you|submitted|application_confirmation)(\/|\?|$)/i;
 
 /**

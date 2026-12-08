@@ -32,6 +32,18 @@ let sig = "";
 const readState = () => pages.state() as PageState;
 const readFields = () => pages.scan() as FormField[];
 
+/** How many boxes and choices the page has, inside web components too: cheap enough to check often. */
+function countControls(root: Document | ShadowRoot = document): number {
+  let n = root.querySelectorAll("input, textarea, select, [role=radio], [role=combobox]").length;
+  for (const e of root.querySelectorAll("*")) if (e.shadowRoot) n += countControls(e.shadowRoot);
+  return n;
+}
+/** A light look at the page (no labels read), to notice it changed: a new step, page or set of questions. */
+const quickSig = () => {
+  const s = readState();
+  return [s.gate ? "gate" : "", s.step || s.heading, s.url, countControls()].join("::");
+};
+
 /** What the page shows now; a different signature means it changed (you signed in, or moved on). */
 const signature = (s: PageState, fields: FormField[]) =>
   [s.gate ? "gate" : "", s.step || s.heading, s.url, fields.slice(0, 6).map((f) => f.label).join("|")].join("::");
@@ -118,7 +130,7 @@ async function step(): Promise<boolean> {
   const firstVisit = !run.pages.includes(stepName);
   if (firstVisit) run.pages.push(stepName);
   const multipage = !task.platform || MULTI_PAGE.includes(task.platform);
-  const result = await fillForm(d, task, { multipage, resumeDone: run.resumeDone, firstVisit });
+  const result = await fillForm(d, task, { multipage, resumeDone: run.resumeDone, firstVisit, workday });
   if (!run) return false;
   if (result.uploaded) {
     run.resumeDone = true;
@@ -193,7 +205,7 @@ async function tick(force = false) {
     run = null;
     return;
   }
-  const now = signature(readState(), readFields());
+  const now = quickSig();
   if (!force && now === sig) return;
   busy = true;
   let moved = false;
@@ -204,7 +216,7 @@ async function tick(force = false) {
   } finally {
     busy = false;
     // After pressing Next the new page is looked at on the next tick; otherwise only when it changes.
-    sig = moved ? "" : signature(readState(), readFields());
+    sig = moved ? "" : quickSig();
   }
 }
 
@@ -221,12 +233,20 @@ function watchJobHunt() {
   );
 }
 
-/** Look at the page every 2 seconds (started once, when this tab gets a run). */
+/**
+ * Look at the page every 0.6 s, and as soon as it changes (started once, when this tab gets a run):
+ * a form that just appeared, the next page, the thank-you page after you press Submit.
+ */
 let looping = false;
 function loop() {
   if (looping) return;
   looping = true;
-  setInterval(() => void tick(), 2000);
+  setInterval(() => void tick(), 600);
+  let soon: ReturnType<typeof setTimeout> | undefined;
+  new MutationObserver(() => {
+    clearTimeout(soon);
+    soon = setTimeout(() => void tick(), 250);
+  }).observe(document.documentElement, { childList: true, subtree: true });
 }
 
 async function main() {
@@ -251,7 +271,7 @@ async function main() {
   if (hello.jobHunt) watchJobHunt();
   if (!hello.run) return;
   run = hello.run;
-  await sleep(1500); // let the page draw itself
+  // No waiting for the page: if the form isn't there yet, the next looks (or its arrival) find it.
   loop();
   void tick(true);
 }
