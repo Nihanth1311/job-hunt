@@ -5,7 +5,12 @@
 import type { PopupState, ToBackground } from "./messages";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const send = (msg: ToBackground) => chrome.runtime.sendMessage(msg) as Promise<PopupState>;
+/** If the background part doesn't answer (it failed to start, or is an older copy), say what to do. */
+const NO_ANSWER = "The extension's background part didn't answer. Open chrome://extensions, press the reload arrow on Job Hunt Autofill (if it shows an Errors button, tell us what it says), then try again.";
+const send = async (msg: ToBackground): Promise<PopupState> => {
+  const answer = (await chrome.runtime.sendMessage(msg).catch(() => null)) as PopupState | null;
+  return answer && "settings" in answer ? answer : { settings: null, runs: [], error: NO_ANSWER };
+};
 
 const STATUS: Record<string, string> = {
   waiting: "waiting for you or the page",
@@ -57,9 +62,12 @@ $("fillTab").onclick = async () => {
   // The tab you're looking at: a form you opened yourself, or one the extension lost track of.
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (tab?.id === undefined) return;
-  const answer = (await chrome.runtime.sendMessage({ type: "fillTab", tabId: tab.id } satisfies ToBackground)) as { message: string };
+  const answer = (await chrome.runtime.sendMessage({ type: "fillTab", tabId: tab.id } satisfies ToBackground).catch(() => null)) as {
+    message?: string;
+    error?: string;
+  } | null;
   $("fillMsg").hidden = false;
-  $("fillMsg").textContent = answer.message;
+  $("fillMsg").textContent = answer?.message ?? (answer?.error ? `Couldn't: ${answer.error}` : NO_ANSWER);
 };
 $<HTMLInputElement>("autoNext").onchange = async (e) => show(await send({ type: "autoNext", on: (e.target as HTMLInputElement).checked }));
 
