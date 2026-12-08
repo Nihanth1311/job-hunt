@@ -16,7 +16,8 @@ import { chromium, type BrowserContext, type Page } from "playwright-core";
 import { MULTI_PAGE, type HelperTask, type RunStatus } from "../src/shared/autofill";
 import { LinkError, Site } from "./api";
 import { CHROME_DIR, FILES_DIR, readConfig, writeConfig } from "./config";
-import { fillForm, waitForForm } from "./fill";
+import { fillForm } from "./fill";
+import { pwDriver, waitForForm } from "./pw-driver";
 import { advance, look, type Flow } from "./multipage";
 import { STATE_JS, SUBMITTED_TEXT, SUBMITTED_URL, type PageState } from "./scan";
 
@@ -145,7 +146,7 @@ class Helper {
       }
       await open.page.bringToFront();
       if (open.flow) return await this.step(task.runId, open.flow, label);
-      const { report, blocking } = await fillForm(open.page, task, open.resumePath);
+      const { report, blocking } = await fillForm(pwDriver(open.page, open.resumePath), task, { noUpload: !!process.env.HELPER_NO_UPLOAD });
       const fresh = new Set((report.filled ?? []).map((x) => x.label));
       open.filled = [...open.filled.filter((x) => !fresh.has(x.label)), ...(report.filled ?? [])];
       report.filled = open.filled;

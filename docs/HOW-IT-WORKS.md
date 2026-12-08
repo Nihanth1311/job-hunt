@@ -591,6 +591,97 @@ of always declining.
 **Lesson:** a default is fine while a person checks every form. Once nobody checks, each answer has
 to be one the person actually gave.
 
+### Autofill on real forms: Apply pressed for you, web components, cookie banners, robot checks
+**Found by** running the helper on the feed's jobs (SAP, Amazon, Qualcomm, Salesforce, two job
+boards) and reading each form in Chrome:
+- **Every non-Workday job stopped at "press Apply".** Now the helper presses the job page's Apply
+  (Apply now, Apply on company site, I'm interested…) on any site, but only before any form page has
+  been filled, so a final "Apply" that sends the application is never pressed. A form that opens in
+  a new tab is followed.
+- **SmartRecruiters (SAP's form) showed 0 boxes.** Its fields are web components, inside shadow roots
+  that `document.querySelectorAll` doesn't enter. The form reader now walks into every open shadow
+  root, finds labels in the field's own root, and reads a dropdown choice's words from its host
+  (they're drawn through a `<slot>`). A choice Playwright can't confirm it clicked is pressed from
+  inside the page. The resume first goes to SmartRecruiters' Easy Apply box, which fills its required
+  Experience and Education from it, then into the Resume box.
+- **A cookie banner covered SAP's Apply button** (in the helper's fresh Chrome profile). The helper
+  presses the banner's refuse button (Deny All, Reject all, Necessary only), never Accept. If
+  something still covers Apply, it opens the link directly.
+- **Phone with a country-code picker:** the number goes in without "+91".
+- **Robot checks** (SmartRecruiters' slider, drawn in a DataDome frame, after several runs in a few
+  minutes) are recognised by their words or their frame's address, and the helper asks you to do them.
+  It never does them itself. A stuck run also says which page it's on and how many boxes it sees.
+**Lesson:** a form reader built on `document.querySelectorAll` silently misses whole sites. Test
+against real forms, not only the ones you've seen. Also, a site's bot protection reacts to how
+*often* you test, so test each site sparingly.
+
+### A Chrome extension, for sites that turn the helper away
+**Problem:** sites with bot protection (SmartRecruiters' DataDome, Amazon and others) show
+"temporarily restricted" to the helper's Chrome even after you pass their check, because a
+browser a program controls says so. Disguising it is off the table: that would be getting around
+the site's protection.
+**Change:** `extension/` is a Chrome extension for your own Chrome (`npm run extension`, then
+chrome://extensions → Developer mode → Load unpacked → `extension/dist`). You link it from its menu
+with the same command as the laptop helper (Settings → Laptop helper → Link a laptop). Pressing
+Autofill in Job Hunt then opens the job in a tab of your Chrome. The extension:
+- presses the job page's Apply, but only before any form page is filled;
+- fills each page;
+- presses Next, Continue or Save and Continue when **Go to the next page by itself** is on, nothing
+  required is empty and the form shows no errors;
+- stops at the page whose button would submit. Submit is always yours.
+It uses the same runs and /api/helper routes as the helper, so nothing changed on the server. It
+only asks for work while a Job Hunt tab is open, a form is in progress, or you pressed Autofill in
+the last 10 minutes, so the free server and database still get to sleep.
+- **One filler for both.** `helper/fill.ts` now talks to a `Driver` (`helper/driver.ts`): Playwright
+  for the helper (`pw-driver.ts`), and in-page code for the extension (`extension/src/dom-driver.ts`).
+  The in-page one sets values through the browser's own setter plus the input/change events typing
+  makes, and clicks with the full pointer-down/up/click sequence that dropdowns listen for. The form
+  reader's page scripts become real functions at build time (`page-scripts.gen.ts`), because an
+  extension can't run text as code.
+- **Tested** with made-up details on Stripe's Greenhouse form (16 filled, including searchable
+  dropdowns and the resume), Palantir's Lever form and Ramp's Ashby form. It stopped at Submit each
+  time.
+- **Found on the way:** "Test University" was matched to "Aalborg University" (a "campus/university"
+  rule meant for *How did you hear about us?*, and a closeness score that counted the shared
+  "University"). Now generic words don't count, and a college not in the list is left for you. "How
+  do you pronounce your name?" no longer gets the *pronouns* answer.
+- **Tested end to end** before merging: the built extension in a throwaway Chromium, a stand-in
+  for the /api/helper routes, and a fake application. The fake application had a cookie banner, an
+  Apply button that opens a new tab, a page that moves on by reloading, a page that moves on without
+  reloading, and a last page with Submit. The extension linked from its menu and picked up Autofill.
+  It refused cookies, followed the new tab, and filled both pages (radio button, list, resume). It
+  pressed Next and Continue and stopped at Submit. Turned off, it waited, and filled the next page
+  once you pressed Next. Cancelling on Job Hunt closed the tab.
+- **Found by that test:** the form reader kept its mark counter on `<body>` as `data-jh-next`, the
+  same mark as the Next button. "Click `[data-jh-next]`" found `<body>` first, and the reset that
+  happened along the way could give two boxes the same mark. The counter is now `data-jh-count`.
+  Also, a report that failed for a moment no longer ends the run, and a tab the run moved away from
+  lets it go.
+**Lesson:** when a check is about *who* is at the keyboard, run the tool where the person is,
+instead of hiding what the tool is. And give each mark one meaning: two jobs on one name work only
+while the steps happen in the right order.
+
+### SmartRecruiters: Experience and Education from your Profile, not its resume reader
+**Problem:** on SAP's form (the first real run of the extension) Education was nonsense. VIT had
+no dates, "Sri Chaitanya Junior College" had VIT's years, and there was an entry called "Vellore,
+India". Experience had a product name ("MRM Vault") as the company. All of it came from
+SmartRecruiters' Easy Apply box, which the filler had been giving the resume to.
+**Change:** the resume no longer goes to that box. `helper/smartrecruiters.ts` reads the two
+sections (`SR_JS`), removes whatever is already listed on the first visit, and adds each of your
+jobs (current, then Earlier jobs) and your college through the Add dialog. It types into its search
+boxes and picks the matching suggestion, and types dates as `2022-08-01`, which its month picker
+takes. A dialog that won't save is cancelled and listed for you. Also:
+- a new question, **Started college (month and year)**, for the From date those dialogs (and
+  Workday's) ask for;
+- a job's office location is only what you wrote for that job, never your home city;
+- the Next finder reads buttons inside web components, which is where SAP's Next is.
+**Tested** in the real form, with the Profile's answers: it removed 7 guessed entries and saved
+"Associate Software Engineer, 2026 – Present (current), Solytics-partners" and "Vellore Institute of
+Technology, B.Tech, Computer Science, 2026". It found Next. The earlier end-to-end and Greenhouse
+tests still pass.
+**Lesson:** a site's own "we'll read your resume" feature is a guess you didn't make. Fill from
+what the person actually wrote.
+
 ### Autofill for Workday and every other company site
 **Problem:** most companies followed here (46 of 94) use Workday, and autofill only knew
 one-page forms, so in practice it couldn't apply to a single job in the feed.

@@ -84,19 +84,52 @@ export const SCAN_JS = String.raw`(() => {
     return s.visibility !== "hidden" && s.display !== "none";
   };
   const starred = (el) => !!el && /[*✱]/.test(el.textContent || "");
+  // Some forms are built from web components (SmartRecruiters' spl-input, spl-dropzone…): their
+  // boxes sit in shadow roots, which document.querySelectorAll doesn't enter. Walk into every
+  // open one, in page order.
+  const deep = (sel, root = document, out = []) => {
+    for (const e of root.querySelectorAll("*")) {
+      if (e.matches(sel)) out.push(e);
+      if (e.shadowRoot) deep(sel, e.shadowRoot, out);
+    }
+    return out;
+  };
+  // The document or shadow root a control lives in: its <label for> and aria ids are found there.
+  const rootOf = (el) => {
+    const r = el.getRootNode();
+    return r && r.querySelector ? r : document;
+  };
+  // Inside a web component, the box around a control holds only the control's own words. Climb
+  // out through the components to the first ancestor that says more ("Resume *"), keeping the
+  // components' names on the way (oc-resume-upload, oc-apply-with-resume): they say what it's for.
+  // Returns those names, then the words; starred when the words start with a required mark.
+  const outside = (el, own) => {
+    const tags = [];
+    let n = el;
+    for (let i = 0; i < 14; i++) {
+      n = n.parentElement || (n.getRootNode() && n.getRootNode().host) || null;
+      if (!n || n === document.body) break;
+      if (n.tagName.includes("-")) tags.push(n.tagName.toLowerCase());
+      const raw = (n.innerText || n.textContent || "").replace(/\s+/g, " ").trim();
+      if (raw.length > 300) break;
+      if (raw && clean(raw) !== own) return { text: clean(tags.join(" ") + " " + raw), starred: /^[^*✱]{0,60}[*✱]/.test(raw) };
+    }
+    return { text: tags.join(" "), starred: false };
+  };
   const BOX = "[data-automation-id^=formField-], .field-wrapper, .eeoc__question__wrapper, .application-question, [data-field-path], fieldset, .form-group, .form-field, .question";
   const boxOf = (el) => el.closest(BOX) || (el.parentElement && el.parentElement.parentElement) || el.parentElement;
-  let next = Number(document.body.dataset.jhNext || 0);
+  // The counter for marks lives on <body> as data-jh-count (not data-jh-next: that marks the Next button).
+  let next = Number(document.body.dataset.jhCount || 0);
   const tag = (el) => {
     if (!el.dataset.jh) el.dataset.jh = "f" + next++;
-    document.body.dataset.jhNext = String(next);
+    document.body.dataset.jhCount = String(next);
     return el.dataset.jh;
   };
-  const forLabel = (el) => (el.id ? document.querySelector('label[for="' + CSS.escape(el.id) + '"]') : null);
-  const byIds = (ids) =>
+  const forLabel = (el) => (el.id ? rootOf(el).querySelector('label[for="' + CSS.escape(el.id) + '"]') : null);
+  const byIds = (ids, el) =>
     (ids || "")
       .split(/\s+/)
-      .map((i) => i && document.getElementById(i))
+      .map((i) => i && ((rootOf(el).getElementById && rootOf(el).getElementById(i)) || document.getElementById(i)))
       .filter(Boolean)
       .map(txt)
       .join(" ");
@@ -150,7 +183,7 @@ export const SCAN_JS = String.raw`(() => {
   const labelOf = (el) => {
     const own = forLabel(el);
     if (own && denoise(txt(own)) && !/^attach$/i.test(txt(own))) return { text: denoise(txt(own)), el: own };
-    const by = denoise(byIds(el.getAttribute("aria-labelledby")));
+    const by = denoise(byIds(el.getAttribute("aria-labelledby"), el));
     if (by) return { text: by, el: null };
     const wrap = el.closest("label");
     if (wrap) {
@@ -183,7 +216,7 @@ export const SCAN_JS = String.raw`(() => {
 
   const out = [];
   const doneGroups = new Set();
-  for (const el of document.querySelectorAll("input, textarea, select, button[data-option], button[aria-haspopup=listbox], [role=combobox]")) {
+  for (const el of deep("input, textarea, select, button[data-option], button[aria-haspopup=listbox], [role=combobox]")) {
     if (inMenu(el)) continue;
     if (el.getAttribute("data-automation-id") === "beecatcher") continue; // Workday's trap for bots
     const type = (el.getAttribute("type") || el.tagName).toLowerCase();
@@ -265,13 +298,16 @@ export const SCAN_JS = String.raw`(() => {
     if (type === "file") {
       const box = boxOf(el);
       const zone = el.closest("[data-automation-id^=formField-], [data-automation-id*=attachment i], [data-automation-id*=resume i]") || box;
+      const own = clean((box ? box.innerText : "") || "");
+      // In a web component, what the box is for ("Resume *") is written outside it.
+      const out = rootOf(el) !== document ? outside(el, own) : { text: "", starred: false };
       add({
         id: tag(el),
         kind: "file",
         label: labelOf(el).text,
-        required: el.required || el.getAttribute("aria-required") === "true" || starred(labelOf(el).el) || (!!el.closest(BOX) && starred(titleOf(el.closest(BOX)).el)),
+        required: el.required || el.getAttribute("aria-required") === "true" || starred(labelOf(el).el) || (!!el.closest(BOX) && starred(titleOf(el.closest(BOX)).el)) || out.starred,
         value: "",
-        context: clean((box ? box.innerText : "") || "").slice(0, 200),
+        context: clean(out.text + " " + own).slice(0, 300),
         hasFile: !!(zone && zone.querySelector("[data-automation-id^=file-upload-item], [data-automation-id=file-upload-successful], [data-automation-id=delete-file]")),
       });
       continue;
@@ -283,7 +319,7 @@ export const SCAN_JS = String.raw`(() => {
       const key = el.name ? "name:" + el.name : box;
       if (doneGroups.has(key)) continue;
       doneGroups.add(key);
-      const opts = (el.name ? [...document.querySelectorAll('input[name="' + CSS.escape(el.name) + '"]')] : [...box.querySelectorAll('input[type="' + type + '"]')])
+      const opts = (el.name ? [...rootOf(el).querySelectorAll('input[name="' + CSS.escape(el.name) + '"]')] : [...box.querySelectorAll('input[type="' + type + '"]')])
         .filter((o) => vis(o) || vis(forLabel(o)) || vis(o.closest("label")));
       if (!opts.length) continue;
       const optLabel = (o) => forLabel(o) || o.closest("label");
@@ -350,23 +386,63 @@ export const OPTIONS_JS = String.raw`((id) => {
     const s = getComputedStyle(el);
     return s.visibility !== "hidden" && s.display !== "none";
   };
-  const el = document.querySelector('[data-jh="' + id + '"]');
+  // Into shadow roots too, as in SCAN_JS: a web component's list lives in its own.
+  const deep = (sel, root = document, out = []) => {
+    for (const e of root.querySelectorAll("*")) {
+      if (e.matches(sel)) out.push(e);
+      if (e.shadowRoot) deep(sel, e.shadowRoot, out);
+    }
+    return out;
+  };
+  const el = deep('[data-jh="' + id + '"]')[0];
   if (!el) return [];
-  document.querySelectorAll("[data-jh-pick]").forEach((o) => o.removeAttribute("data-jh-pick"));
+  deep("[data-jh-pick]").forEach((o) => o.removeAttribute("data-jh-pick"));
   const SEL = '[data-automation-id=promptOption], [role=option], .select__option, .dropdown-results > div:not(:empty)';
   const ctl = el.getAttribute("aria-controls") || el.getAttribute("aria-owns");
-  const scopes = [ctl && document.getElementById(ctl), el.closest(".select-shell, .application-field, [data-field-path], .field-wrapper"), document];
+  const root = el.getRootNode();
+  const scopes = [ctl && ((root.getElementById && root.getElementById(ctl)) || document.getElementById(ctl)), el.closest(".select-shell, .application-field, [data-field-path], .field-wrapper"), document];
   for (const scope of scopes) {
     if (!scope) continue;
-    const opts = [...scope.querySelectorAll(SEL)].filter((o) => vis(o) && !o.closest(".iti__dropdown-content, [data-automation-id=selectedItemList]"));
+    const opts = (scope === document ? deep(SEL) : [...scope.querySelectorAll(SEL)]).filter((o) => vis(o) && !o.closest(".iti__dropdown-content, [data-automation-id=selectedItemList]"));
     if (!opts.length) continue;
-    return opts.slice(0, 200).map((o, i) => {
+    return opts.slice(0, 400).map((o, i) => {
       o.setAttribute("data-jh-pick", String(i));
-      return (o.innerText || o.textContent || "").replace(/\s+/g, " ").trim();
+      // A web component's option shows its words through a <slot>: they belong to its host.
+      const host = o.getRootNode().host;
+      const own = (o.innerText || o.textContent || "").trim();
+      return (own || (host && (host.innerText || host.textContent)) || "").replace(/\s+/g, " ").trim();
     });
   }
   return [];
 })`;
+
+/**
+ * A cookie banner covering the page (SAP's covers its Apply button): the button that refuses
+ * cookies the site doesn't need, marked data-jh-cookies. Never one that accepts them. Returns its
+ * text, or "" when there's no such button.
+ */
+export const COOKIES_JS = String.raw`(() => {
+  const vis = (e) => !!(e && (e.offsetWidth || e.offsetHeight || e.getClientRects().length));
+  const name = (e) => ((e.innerText || e.value || e.getAttribute("aria-label") || "") + "").replace(/\s+/g, " ").trim();
+  const REFUSE =
+    /^(reject|decline|deny|refuse|disagree)( to)?( all| optional| non-essential| additional| non-necessary)?( cookies)?$|^((use|allow|accept|continue with) )?(only )?(strictly )?(necessary|essential|required)( cookies)?( only)?$/i;
+  document.querySelectorAll("[data-jh-cookies]").forEach((e) => e.removeAttribute("data-jh-cookies"));
+  const b = [...document.querySelectorAll("button, a, [role=button], input[type=button]")].find((e) => vis(e) && REFUSE.test(name(e)));
+  if (!b) return "";
+  b.setAttribute("data-jh-cookies", "1");
+  return name(b);
+})()`;
+
+/** What a bot wall calls itself. */
+export const BLOCKED = /access denied|forbidden|are you a (robot|human)|verify (that )?you are (a )?human|unusual traffic|request blocked|attention required|just a moment/i;
+/** A human check you can pass yourself (a slider, a picture puzzle, a tick box). Autofill never does these. */
+export const HUMAN_CHECK = /verification required|unusual activity|slide (right|to the right)|security check|complete the (security )?check|captcha|press (and|&) hold|i'?m not a robot/i;
+/** The services that draw those checks in a frame of their own (DataDome, hCaptcha, reCAPTCHA, Cloudflare, Arkose, GeeTest). */
+export const CHECK_FRAME = /captcha-delivery\.com|datadome|hcaptcha\.com|google\.com\/recaptcha|recaptcha\.net|challenges\.cloudflare\.com|arkoselabs|funcaptcha|geetest/i;
+export const WORKDAY_HOST = /^https:\/\/[^/]*\.(myworkdayjobs|myworkdaysite|workday)\.com\//i;
+
+/** A page worth filling: the application itself, not a job description with a search box. */
+export const isForm = (fields: FormField[]) => fields.some((f) => f.kind === "file") || fields.filter((f) => f.kind !== "file").length >= 3;
 
 /** Words on the page once an application has gone through. */
 export const SUBMITTED_TEXT =
@@ -431,12 +507,26 @@ export const STATE_JS = String.raw`(() => {
  */
 export const NEXT_JS = String.raw`(() => {
   const vis = (e) => !!(e && (e.offsetWidth || e.offsetHeight || e.getClientRects().length));
-  const name = (e) => ((e.innerText || e.value || e.getAttribute("aria-label") || "") + "").replace(/\s+/g, " ").trim();
+  // A web component's button (SmartRecruiters' spl-button) shows its words through a slot: they
+  // belong to its host.
+  const name = (e) => {
+    const own = ((e.innerText || e.value || e.getAttribute("aria-label") || "") + "").replace(/\s+/g, " ").trim();
+    const host = e.getRootNode().host;
+    return own || (host ? (host.innerText || host.textContent || "").replace(/\s+/g, " ").trim() : "");
+  };
+  // Into open shadow roots too, in page order.
+  const deep = (sel, root = document, out = []) => {
+    for (const e of root.querySelectorAll("*")) {
+      if (e.matches(sel)) out.push(e);
+      if (e.shadowRoot) deep(sel, e.shadowRoot, out);
+    }
+    return out;
+  };
   const NEXT = /^(next|next step|continue|proceed|save (and|&) continue|save (and|&) next)$/i;
   const STOP = /submit|send|finish|complete|^apply/i;
-  document.querySelectorAll("[data-jh-next]").forEach((e) => e.removeAttribute("data-jh-next"));
-  const all = [...document.querySelectorAll("button, [role=button], input[type=submit], input[type=button]")].filter(
-    (e) => vis(e) && !e.closest("header, nav, footer, [role=banner], [role=navigation]"),
+  deep("[data-jh-next]").forEach((e) => e.removeAttribute("data-jh-next"));
+  const all = deep("button, [role=button], input[type=submit], input[type=button]").filter(
+    (e) => vis(e) && !e.closest("header, nav, footer, [role=banner], [role=navigation], [role=dialog]"),
   );
   const footer = all.find((e) => ["pageFooterNextButton", "bottom-navigation-next-button"].includes(e.getAttribute("data-automation-id")));
   if (footer && !NEXT.test(name(footer))) return { kind: "submit", text: name(footer) };
@@ -447,6 +537,84 @@ export const NEXT_JS = String.raw`(() => {
   }
   const stop = all.find((e) => STOP.test(name(e)));
   return stop ? { kind: "submit", text: name(stop) } : { kind: "none", text: "" };
+})()`;
+
+/** What the SmartRecruiters page script (SR_JS) reports: its Experience and Education lists, and any open Add dialog. */
+export interface SrState {
+  experience: string[];
+  education: string[];
+  /** The Add or Edit dialog open now, if any. */
+  dialog: "experience" | "education" | "";
+  /** Its "I currently work here" / "I currently attend" box is ticked. */
+  current: boolean;
+  /** A "really delete?" question is showing. */
+  confirm: boolean;
+}
+
+/**
+ * SmartRecruiters' Experience and Education sections (web components). Returns null on any other
+ * site. Marks, so they can be clicked: each section's Add button (data-jh-sr-add="experience"),
+ * each entry's Delete button (data-jh-sr-del="experience:0"), the open dialog's Save and Cancel
+ * (data-jh-sr-save, data-jh-sr-cancel) and its "currently" box (data-jh-sr-current), and a
+ * delete confirmation's button (data-jh-sr-confirm).
+ */
+export const SR_JS = String.raw`(() => {
+  const deep = (sel, root = document, out = []) => {
+    for (const e of root.querySelectorAll("*")) {
+      if (e.matches(sel)) out.push(e);
+      if (e.shadowRoot) deep(sel, e.shadowRoot, out);
+    }
+    return out;
+  };
+  if (!deep("oc-experience, oc-education").length) return null;
+  const vis = (e) => !!(e && (e.offsetWidth || e.offsetHeight || e.getClientRects().length));
+  const words = (e) => {
+    const own = (e.innerText || e.textContent || "").replace(/\s+/g, " ").trim();
+    const host = e.getRootNode().host;
+    return own || (host ? (host.innerText || host.textContent || "").replace(/\s+/g, " ").trim() : "");
+  };
+  // The components a button sits in, through shadow roots: "oc-experience", "oc-education-edit-form"…
+  const within = (e) => {
+    const tags = [];
+    for (let n = e, i = 0; n && i < 24; i++) {
+      n = n.parentElement || (n.getRootNode() && n.getRootNode().host) || null;
+      if (n && n.tagName.includes("-")) tags.push(n.tagName.toLowerCase());
+    }
+    return tags.join(" ");
+  };
+  for (const a of ["data-jh-sr-add", "data-jh-sr-del", "data-jh-sr-save", "data-jh-sr-cancel", "data-jh-sr-current", "data-jh-sr-confirm"]) deep("[" + a + "]").forEach((e) => e.removeAttribute(a));
+  const buttons = deep("button").filter(vis);
+  const state = { experience: [], education: [], dialog: "", current: false, confirm: false };
+  for (const kind of ["experience", "education"]) {
+    const add = buttons.find((b) => words(b) === "Add" && within(b).split(" ").includes("oc-" + kind) && !/edit-form/.test(within(b)));
+    if (add) add.setAttribute("data-jh-sr-add", kind);
+    for (const b of buttons) {
+      const label = b.getAttribute("aria-label") || "";
+      const m = label.match(/^Delete (experience|education)\s*(.*)$/i);
+      if (!m || m[1].toLowerCase() !== kind) continue;
+      b.setAttribute("data-jh-sr-del", kind + ":" + state[kind].length);
+      state[kind].push(m[2].replace(/^,\s*/, ""));
+    }
+  }
+  const save = buttons.find((b) => words(b) === "Save" && /(experience|education)-edit-form/.test(within(b)));
+  if (save) {
+    state.dialog = within(save).includes("experience-edit-form") ? "experience" : "education";
+    save.setAttribute("data-jh-sr-save", "1");
+    const cancel = buttons.find((b) => words(b) === "Cancel" && within(b).includes(state.dialog + "-edit-form"));
+    if (cancel) cancel.setAttribute("data-jh-sr-cancel", "1");
+    const box = deep("input[type=checkbox]").find((c) => within(c).includes(state.dialog + "-edit-form"));
+    if (box) {
+      box.setAttribute("data-jh-sr-current", "1");
+      state.current = box.checked;
+    }
+  }
+  // A "Delete this entry?" question: its delete/remove/yes button, inside a dialog or modal.
+  const confirm = buttons.find((b) => /^(delete|remove|yes|confirm)\b/i.test(words(b)) && !b.getAttribute("aria-label") && /dialog|modal|confirm/.test(within(b)));
+  if (confirm) {
+    confirm.setAttribute("data-jh-sr-confirm", "1");
+    state.confirm = true;
+  }
+  return state;
 })()`;
 
 /**
@@ -464,7 +632,10 @@ export const START_JS = String.raw`((hasResume) => {
     () => byId("useMyLastApplication") || all.find((e) => /^use my last application$/i.test(name(e))),
     () => (hasResume ? byId("autofillWithResume") || all.find((e) => /^autofill with resume$/i.test(name(e))) : null),
     () => byId("applyManually") || all.find((e) => /^apply manually$/i.test(name(e))),
-    () => byId("adventureButton") || byId("applyButton") || all.find((e) => /^apply( now| for this job)?$/i.test(name(e))),
+    () =>
+      byId("adventureButton") ||
+      byId("applyButton") ||
+      all.find((e) => /^(apply( now| online| for this (job|position|role))?|apply on (the )?company('s)? (site|website)|i'?m interested|easy apply)$/i.test(name(e))),
   ];
   for (const pick of order) {
     const b = pick();

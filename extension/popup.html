@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Job Hunt Autofill</title>
+    <style>
+      :root { color-scheme: light dark; --muted: #6b7280; --line: #d1d5db; --accent: #4f46e5; --warn: #b45309; }
+      @media (prefers-color-scheme: dark) { :root { --muted: #9ca3af; --line: #374151; --accent: #818cf8; --warn: #f59e0b; } }
+      body { font: 13px/1.45 system-ui, -apple-system, sans-serif; margin: 0; width: 330px; padding: 14px 16px 16px; }
+      h1 { font-size: 14px; margin: 0 0 2px; }
+      p { margin: 6px 0; }
+      .muted { color: var(--muted); }
+      .warn { color: var(--warn); }
+      label { display: block; margin: 10px 0 4px; font-weight: 600; }
+      textarea, input[type="text"] { box-sizing: border-box; width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; font: inherit; background: transparent; color: inherit; }
+      textarea { height: 64px; resize: vertical; font-family: ui-monospace, monospace; font-size: 11px; }
+      button { margin-top: 10px; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: inherit; font: inherit; cursor: pointer; }
+      button.primary { background: var(--accent); border-color: var(--accent); color: white; }
+      .row { display: flex; align-items: flex-start; gap: 8px; margin-top: 12px; }
+      .row input { margin-top: 3px; }
+      ul { margin: 6px 0 0; padding-left: 18px; }
+      hr { border: 0; border-top: 1px solid var(--line); margin: 12px 0; }
+      [hidden] { display: none !important; }
+    </style>
+  </head>
+  <body>
+    <h1>Job Hunt Autofill</h1>
+    <p class="muted">Fills application forms in your own Chrome from your Job Hunt profile. You press Submit.</p>
+
+    <section id="unlinked" hidden>
+      <hr />
+      <p>In Job Hunt, open <b>Settings → Laptop helper</b>, press <b>Link a laptop</b>, and paste the command it shows here.</p>
+      <label for="cmd">Link command</label>
+      <textarea id="cmd" placeholder="npm run helper -- connect https://… jhh_…"></textarea>
+      <button id="link" class="primary">Link</button>
+    </section>
+
+    <section id="linked" hidden>
+      <hr />
+      <p>Linked to <b id="account"></b> on <span id="site" class="muted"></span>.</p>
+      <div class="row">
+        <input type="checkbox" id="autoNext" />
+        <div>
+          <b>Go to the next page by itself</b>
+          <div class="muted">After a page is filled with nothing required left empty, it presses Next, Continue or Save and Continue. Never Submit.</div>
+        </div>
+      </div>
+      <p class="muted" style="margin-top: 12px">Press <b>Autofill</b> on a job in Job Hunt: the job opens in a new tab and fills itself. Don't run the laptop helper at the same time.</p>
+      <div id="runsBox" hidden>
+        <b>In progress</b>
+        <ul id="runs"></ul>
+      </div>
+      <button id="unlink">Unlink</button>
+    </section>
+
+    <p id="error" class="warn" hidden></p>
+    <script src="popup.js"></script>
+  </body>
+</html>

@@ -2,9 +2,10 @@
 // fit it to the field (a dropdown's own wording, a radio button), and put it in. What it can't
 // answer, or mustn't (agreements), goes back to you on the site. It never presses Submit.
 
-import type { Page } from "playwright-core";
 import { answerOf, decide, pickOption, type AutofillQuestion, type AutofillReport, type Contact, type Decision, type HelperTask } from "../src/shared/autofill";
-import { ADDS_JS, OPTIONS_JS, SCAN_JS, type EntryKind, type FormField } from "./scan";
+import { fieldSel, type Driver } from "./driver";
+import { fillSmartRecruiters } from "./smartrecruiters";
+import type { EntryKind, FormField } from "./scan";
 
 export interface FillResult {
   report: AutofillReport;
@@ -27,30 +28,27 @@ export interface FillOptions {
    * change you made yourself is never undone.
    */
   firstVisit?: boolean;
+  /** Test mode: leave the resume out. */
+  noUpload?: boolean;
 }
 
 const RESUME = /resume|\bcv\b|curriculum/i;
 const COVER = /cover ?letter/i;
-const AUTOFILL_BOX = /autofill from resume|autofill with resume|parse your resume|upload your resume here to autofill/i;
+const AUTOFILL_BOX = /autofill from resume|autofill with resume|parse your resume|upload your resume here to autofill|apply-with-resume/i;
+/** SmartRecruiters' "Easy Apply" box, which reads a resume to fill the form (its component's name, from the reader). */
+const SR_READER = /\boc-apply-with-resume\b/;
 const YES = /^(yes|y|true|checked|i agree)$/i;
 const OPTIONAL_LINK = /\b(url|website|link|portfolio|blog|profile)\b/i;
 const NO = /^(no|n|false|unchecked)$/i;
 
-/** Run the form reader inside the page (helper/scan.ts) and get its list of fields back. */
-const scan = (page: Page) => page.evaluate(SCAN_JS) as Promise<FormField[]>;
-/** The element the reader tagged for this field (data-jh="f12"), to click or type into. */
-const at = (page: Page, f: FormField) => page.locator(`[data-jh="${f.id}"]`).first();
 const short = (v: string) => (v.length > 80 ? `${v.slice(0, 77)}…` : v);
 
-/** Wait until the form has drawn itself (these are React pages). */
-export async function waitForForm(page: Page): Promise<boolean> {
-  try {
-    await page.waitForSelector("input:not([type=hidden]), textarea", { timeout: 30_000 });
-  } catch {
-    return false;
-  }
-  await page.waitForTimeout(1500);
-  return true;
+/** Close a cookie banner that covers the page, refusing the cookies the site doesn't need (never accepting). */
+export async function refuseCookies(d: Driver): Promise<void> {
+  const which = await d.cookies().catch(() => "");
+  if (!which) return;
+  await d.click("[data-jh-cookies]").catch(() => d.innerClick("[data-jh-cookies]").catch(() => {}));
+  await d.wait(600);
 }
 
 /**
@@ -59,16 +57,21 @@ export async function waitForForm(page: Page): Promise<boolean> {
  * The one exception is `opts.firstVisit` on a multi-page form: there, list answers the site
  * chose itself (and its Work Experience guesses) are replaced with yours when they differ.
  */
-export async function fillForm(page: Page, task: HelperTask, resumePath: string | null, opts: FillOptions = {}): Promise<FillResult> {
+export async function fillForm(d: Driver, task: HelperTask, opts: FillOptions = {}): Promise<FillResult> {
   const filled: { label: string; value: string }[] = [];
   const questions: AutofillQuestion[] = [];
   const notes: string[] = [];
   let resumeName: string | undefined;
   const ctx = { contact: task.contact, bank: task.bank, runAnswers: task.runAnswers, company: task.job.company };
 
+  await refuseCookies(d);
   // The resume first: some forms (Lever) read it and fill name and email themselves.
-  let fields = await scan(page);
-  const files = fields.filter((f) => f.kind === "file" && !COVER.test(`${f.label} ${f.context}`));
+  let fields = await d.scan();
+  let files = fields.filter((f) => f.kind === "file" && !COVER.test(`${f.label} ${f.context}`));
+  // SmartRecruiters' "Easy Apply" box reads a resume and fills Experience and Education from it,
+  // often wrongly (dates on the wrong school, a product taken for the company). It's left alone:
+  // those sections are filled from your Profile below (smartrecruiters.ts).
+  files = files.filter((f) => !SR_READER.test(f.context ?? ""));
   let resumeField = files.find((f) => RESUME.test(`${f.label} ${f.context}`) && (opts.multipage || !AUTOFILL_BOX.test(f.context ?? "")));
   // Workday's first page ("Autofill with Resume") has one unnamed upload box: that's the resume.
   if (!resumeField && opts.multipage && files.length === 1) resumeField = files[0];
@@ -76,22 +79,26 @@ export async function fillForm(page: Page, task: HelperTask, resumePath: string 
   let uploaded = false;
   if (!wantResume) {
     if (!resumeField && !opts.multipage) notes.push("No resume upload on this form.");
-  } else if (resumePath && process.env.HELPER_NO_UPLOAD) {
+  } else if (d.resumeName && opts.noUpload) {
     notes.push("Test mode (HELPER_NO_UPLOAD): the resume wasn't attached.");
-  } else if (resumePath && resumeField) {
+  } else if (d.resumeName && resumeField) {
     try {
-      await at(page, resumeField).setInputFiles(resumePath);
-      resumeName = resumePath.split("/").pop();
+      await d.attachResume(fieldSel(resumeField));
+      resumeName = d.resumeName;
       uploaded = true;
       filled.push({ label: resumeField.label || "Resume", value: resumeName ?? "resume.pdf" });
-      await page.waitForTimeout(opts.multipage ? 5000 : 2500); // Workday reads the resume before going on
-      fields = await scan(page);
+      await d.wait(opts.multipage ? 5000 : 2500); // Workday reads the resume before going on
+      fields = await d.scan();
     } catch (e) {
       notes.push(`Couldn't attach your resume (${(e as Error).message.split("\n")[0]}). Attach it in Chrome.`);
     }
   }
 
-  if (opts.multipage) fields = await openEntries(page, task, fields);
+  if (opts.multipage) fields = await openEntries(d, task, fields);
+  if (await d.smartRecruiters().catch(() => null)) {
+    await fillSmartRecruiters(d, task, { replace: opts.firstVisit !== false, filled, questions, notes });
+    fields = await d.scan();
+  }
 
   // Answering a question can reveal another ("If yes, which…?"), so look again after each pass.
   const done = new Set<string>(resumeField ? [resumeField.id] : []);
@@ -99,26 +106,18 @@ export async function fillForm(page: Page, task: HelperTask, resumePath: string 
     const todo = fields.filter((f) => !done.has(f.id));
     if (!todo.length) break;
     const plan = planEntries(fields, task);
+    const dialCode = fields.some((x) => /country code|dial code|phone code/i.test(x.label));
     for (const f of todo) {
       done.add(f.id);
-      await fillField(page, f, ctx, filled, questions, notes, !!opts.firstVisit, plan);
+      await fillField(d, f, ctx, filled, questions, notes, !!opts.firstVisit, plan, dialCode);
     }
-    await page.waitForTimeout(600);
-    fields = await scan(page);
+    await d.wait(600);
+    fields = await d.scan();
   }
 
   // A form that creates an account as part of applying asks you to choose a password. The helper
   // never types passwords (or one-time codes): each empty box is listed as yours to fill in Chrome.
-  const secrets = (await page
-    .evaluate(() =>
-      [...document.querySelectorAll<HTMLInputElement>("input[type=password], input[autocomplete=one-time-code]")]
-        .filter((e) => (e.offsetWidth || e.offsetHeight) && !e.value)
-        .map((e) => {
-          const l = (e.id && document.querySelector(`label[for="${CSS.escape(e.id)}"]`)) || e.closest("label");
-          return ((l as HTMLElement | null)?.innerText || e.getAttribute("aria-label") || e.placeholder || "Password").replace(/[\s*✱:]+$/g, "").replace(/\s+/g, " ").trim().slice(0, 80);
-        }),
-    )
-    .catch(() => [])) as string[];
+  const secrets = await d.secrets();
   for (const name of secrets) questions.push({ label: `${name} (type it in Chrome: the helper never types passwords)`, kind: "text", required: true, manual: true });
 
   const seen = new Set<string>();
@@ -133,7 +132,7 @@ export async function fillForm(page: Page, task: HelperTask, resumePath: string 
  * (→ `questions`), or leave it alone. `replacePrefilled` is fillForm's firstVisit.
  */
 async function fillField(
-  page: Page,
+  d: Driver,
   f: FormField,
   ctx: Parameters<typeof decide>[1],
   filled: { label: string; value: string }[],
@@ -141,6 +140,7 @@ async function fillField(
   notes: string[],
   replacePrefilled = false,
   plan: EntryPlan = { work: new Map(), websites: new Map() },
+  dialCode = false,
 ) {
   const label = f.label || "(unlabelled question)";
   if (f.kind === "file") {
@@ -151,7 +151,7 @@ async function fillField(
   }
   const correctable = replacePrefilled && ((REPLACEABLE.has(f.kind) && !f.prompt && !f.inSection) || jobFieldToCorrect(f, plan));
   if (f.value && !correctable) return; // already answered: never overwrite
-  let d: Decision;
+  let ans: Decision;
   if (f.inSection) {
     // Workday's entries: your jobs in Work Experience, your degree in Education 1, your languages
     // and links; anything else still required is yours to fill in Chrome.
@@ -161,43 +161,55 @@ async function fillField(
       if (f.required) questions.push({ label: `${label} (fill in Chrome)`, kind: f.kind, required: true, manual: true });
       return;
     }
-    d = { value: v, from: "bank" };
+    ans = { value: v, from: "bank" };
   } else {
-    d = decide(label, ctx);
+    ans = decide(label, ctx);
+    // The form picks the country code in its own box (+91): the number goes in without it.
+    if (dialCode && ans.value && f.kind === "text" && /phone|mobile/i.test(label) && !/code/i.test(label)) ans = { ...ans, value: localNumber(ans.value) };
   }
-  if (d.skip) {
+  if (ans.skip) {
     // Left empty on purpose (race, middle name…); if the form insists, it's your call.
     if (f.required && !f.value) questions.push({ label, kind: f.kind, required: true, options: f.options?.length ? f.options : undefined });
     return;
   }
   if (f.value) {
     // Pre-filled by the site: replace it only with an answer from your Profile that differs.
-    if (d.value === null || d.value === "" || d.agreement || /decline|prefer not|don.?t wish/i.test(d.value)) return;
-    if (pickOption(d.value, [f.value]) === f.value) return;
-    if (f.kind === "date" && dateDigits(f, d.value) === f.value) return;
+    if (ans.value === null || ans.value === "" || ans.agreement || /decline|prefer not|don.?t wish/i.test(ans.value)) return;
+    if (pickOption(ans.value, [f.value]) === f.value) return;
+    if (f.kind === "date" && dateDigits(f, ans.value) === f.value) return;
   }
-  if (d.agreement) {
+  if (ans.agreement) {
     questions.push({ label, kind: f.kind, required: f.required, agreement: true });
     return;
   }
   let options = f.options;
-  if (f.kind === "combobox" && d.value !== null) options = await openDropdown(page, f);
-  if ((d.value === null || d.value === "") && !f.required && OPTIONAL_LINK.test(label)) return; // "Naukri URL", "Other website": fine left empty
-  if (d.value === null || d.value === "") {
-    if (f.kind === "combobox" && !options) options = await openDropdown(page, f);
-    if (f.kind === "combobox") await page.keyboard.press("Escape");
+  if (f.kind === "combobox" && ans.value !== null) options = await openDropdown(d, f);
+  if ((ans.value === null || ans.value === "") && !f.required && OPTIONAL_LINK.test(label)) return; // "Naukri URL", "Other website": fine left empty
+  if (ans.value === null || ans.value === "") {
+    if (f.kind === "combobox" && !options) options = await openDropdown(d, f);
+    if (f.kind === "combobox") await d.key("Escape");
     questions.push({ label, kind: f.kind, required: f.required, options: options?.length ? options : undefined });
     return;
   }
 
   try {
-    const shown = await put(page, f, d.value, options ?? []);
+    const shown = await put(d, f, ans.value, options ?? []);
     if (shown) filled.push({ label, value: short(shown) });
     else questions.push({ label, kind: f.kind, required: f.required, options: options?.length ? options : undefined });
   } catch (e) {
     notes.push(`Couldn't fill “${short(label)}” (${(e as Error).message.split("\n")[0]}).`);
+    if (f.kind === "combobox") await d.key("Escape").catch(() => {}); // don't leave its list open over the next question
     questions.push({ label, kind: f.kind, required: f.required, options: options?.length ? options : undefined });
   }
+}
+
+/** "+91 98480 22338" or "+919848022338" → "98480 22338" / "9848022338": the number without its country code. */
+export function localNumber(phone: string): string {
+  const p = phone.trim();
+  const split = p.match(/^(?:\+|00)\d{1,3}[\s-]+(.+)$/);
+  if (split) return split[1];
+  const digits = p.replace(/\D/g, "");
+  return /^(\+|00)/.test(p) && digits.length > 10 ? digits.slice(-10) : p;
 }
 
 /** "English, Hindi; Telugu" → ["English", "Hindi", "Telugu"] */
@@ -228,7 +240,7 @@ export function pastJobsOf(fields: Record<string, string>): Job[] {
     .slice(0, 8);
 }
 
-function jobsOf(fields: Record<string, string>): Job[] {
+export function jobsOf(fields: Record<string, string>): Job[] {
   const a = (k: string) => answerOf(fields, k) ?? "";
   const now: Job[] = a("currentCompany") ? [{ title: a("currentTitle"), company: a("currentCompany"), from: a("currentSince"), to: "", location: "", current: true }] : [];
   return [...now, ...pastJobsOf(fields)];
@@ -334,17 +346,17 @@ function entriesOpen(fields: FormField[], kind: EntryKind): number {
  * Workday's My Experience often starts with Work Experience, Education and Languages empty, just
  * an "Add" button each. Press Add until the entries it can fill are open, then fill as usual.
  */
-async function openEntries(page: Page, task: HelperTask, fields: FormField[]): Promise<FormField[]> {
+async function openEntries(d: Driver, task: HelperTask, fields: FormField[]): Promise<FormField[]> {
   const wanted = entriesWanted(task);
   for (const kind of ["work", "education", "languages", "websites"] as EntryKind[]) {
     for (let tries = 0; tries < wanted[kind] + 1 && entriesOpen(fields, kind) < wanted[kind]; tries++) {
-      const adds = (await page.evaluate(ADDS_JS)) as EntryKind[];
+      const adds = await d.adds();
       if (!adds.includes(kind)) break;
       const before = entriesOpen(fields, kind);
-      await page.locator(`[data-jh-add="${kind}"]`).first().click({ timeout: 4000 }).catch(() => {});
+      await d.click(`[data-jh-add="${kind}"]`).catch(() => {});
       for (let t = 0; t < 12 && entriesOpen(fields, kind) <= before; t++) {
-        await page.waitForTimeout(400);
-        fields = await scan(page);
+        await d.wait(400);
+        fields = await d.scan();
       }
       if (entriesOpen(fields, kind) <= before) break; // the button did nothing: leave it to you
     }
@@ -386,7 +398,8 @@ function entryAnswer(f: FormField, fields: Record<string, string>, city: string,
     if (/currently work/.test(field)) return job.current ? "Yes" : "No";
     if (/job title|^title|position|role$/.test(field)) return job.title || null;
     if (/company|employer|organi[sz]ation/.test(field)) return job.company || null;
-    if (/location|city/.test(field)) return job.location || (job.current ? city || null : SKIP_ENTRY);
+    // Where that job is, only when you wrote it in Earlier jobs: your home city isn't your office.
+    if (/location|city/.test(field)) return job.location || SKIP_ENTRY;
     if (/^from|start/.test(field)) return job.from || null;
     if (/^to\b|end/.test(field)) return job.current ? SKIP_ENTRY : job.to || null;
     if (/description|responsibilit/.test(field)) return SKIP_ENTRY;
@@ -397,79 +410,79 @@ function entryAnswer(f: FormField, fields: Record<string, string>, city: string,
     if (/field of study|major|discipline|speciali[sz]ation|branch/.test(field)) return a("discipline");
     if (/gpa|grade|result|score|percentage/.test(field)) return a("cgpa");
     if (/^to\b|end|graduat|completion/.test(field)) return a("graduation");
-    if (/^from|start/.test(field)) return SKIP_ENTRY;
+    if (/^from|start/.test(field)) return a("collegeStart") ?? SKIP_ENTRY;
   }
   return null;
 }
 
 /** Put one answer in one field. Returns what it now shows, or null when the answer doesn't fit. */
-async function put(page: Page, f: FormField, answer: string, options: string[]): Promise<string | null> {
-  const el = at(page, f);
+export async function put(d: Driver, f: FormField, answer: string, options: string[]): Promise<string | null> {
+  const sel = fieldSel(f);
   switch (f.kind) {
     case "text":
     case "textarea":
-      await el.fill(answer);
+      await d.fill(sel, answer);
       return answer;
     case "date": {
       const iso = toIsoDate(answer);
       if (!iso) return null;
-      const [y, m, d] = iso.split("-");
+      const [y, m, day] = iso.split("-");
       if (f.dateParts?.length) {
         // Workday: type into each box (Month, Day, Year) in turn. The boxes sit under the "MM",
         // "DD", "YYYY" text you see, which takes clicks, so focus them instead.
-        const digits: Record<string, string> = { m, d, y };
-        const box = (p: string) => page.locator(`[data-jh="${f.id}"] [data-jh-part="${p}"]`).first();
+        const digits: Record<string, string> = { m, d: day, y };
+        const box = (p: string) => `${sel} [data-jh-part="${p}"]`;
         const typed = async () => {
-          for (const p of f.dateParts!) if (!/\d/.test(await box(p).inputValue().catch(() => ""))) return false;
+          for (const p of f.dateParts!) if (!/\d/.test(await d.value(box(p)))) return false;
           return true;
         };
         for (const p of f.dateParts) {
-          await box(p).focus({ timeout: 4000 });
-          await page.keyboard.press("ControlOrMeta+a").catch(() => {});
-          await page.keyboard.type(digits[p], { delay: 60 });
+          await d.focus(box(p));
+          await d.key("SelectAll").catch(() => {});
+          await d.type(digits[p]);
         }
         if (!(await typed())) {
           // Workday moves to the next box by itself: type the whole date from the first one.
-          await box(f.dateParts[0]).focus({ timeout: 4000 });
-          await page.keyboard.type(f.dateParts.map((p) => digits[p]).join(""), { delay: 60 });
+          await d.focus(box(f.dateParts[0]));
+          await d.type(f.dateParts.map((p) => digits[p]).join(""));
         }
-        await page.keyboard.press("Tab").catch(() => {});
+        await d.key("Tab").catch(() => {});
         if (!(await typed())) return null;
       } else {
         const format = f.dateFormat || "YYYY-MM-DD";
-        await el.fill(format.replace("YYYY", y).replace("MM", m).replace("DD", d));
+        await d.fill(sel, format.replace("YYYY", y).replace("MM", m).replace("DD", day));
       }
-      return `${d}/${m}/${y}`;
+      return `${day}/${m}/${y}`;
     }
     case "number": {
       const n = answer.match(/\d+(\.\d+)?/)?.[0];
       if (!n) return null;
-      await el.fill(n);
+      await d.fill(sel, n);
       return n;
     }
     case "select": {
       const choice = pickOption(answer, options);
       if (!choice) return null;
-      await el.selectOption({ label: choice });
+      await d.selectOption(sel, choice);
       return choice;
     }
     case "radio": {
       const choice = pickOption(answer, options);
       if (!choice) return null;
-      await clickChoice(page, f, options.indexOf(choice));
+      await clickChoice(d, f, options.indexOf(choice));
       return choice;
     }
     case "checkbox": {
       if (!f.options) {
         // A single box: tick it for "yes", leave it for "no".
         if (YES.test(answer.trim())) {
-          await clickChoice(page, f, 0);
+          await clickChoice(d, f, 0);
           return "Ticked";
         }
         if (!NO.test(answer.trim())) return null;
         if (f.value) {
           // Ticked by the site (Workday's "I currently work here" on an old job): untick it.
-          await clickChoice(page, f, 0);
+          await clickChoice(d, f, 0);
           return "Unticked";
         }
         return "Left unticked";
@@ -479,113 +492,118 @@ async function put(page: Page, f: FormField, answer: string, options: string[]):
         .map((a) => pickOption(a.trim(), options))
         .filter((c): c is string => !!c);
       if (!wanted.length) return null;
-      for (const c of new Set(wanted)) await clickChoice(page, f, options.indexOf(c));
+      for (const c of new Set(wanted)) await clickChoice(d, f, options.indexOf(c));
       return [...new Set(wanted)].join(", ");
     }
     case "combobox":
-      return pickInDropdown(page, f, answer, options);
+      return pickInDropdown(d, f, answer, options);
     default:
       return null;
   }
 }
 
 /** Click a radio button, checkbox or Yes/No button by its place in the group. */
-async function clickChoice(page: Page, f: FormField, i: number) {
-  const sel = f.buttons ? `[data-jh="${f.id}"] [data-jh-opt="${i}"]` : `[data-jh-group="${f.id}"][data-jh-opt="${i}"]`;
-  const target = page.locator(sel).first();
-  if (f.buttons) return target.click();
-  // Styled forms often hide the real input under its label: click the label when the input can't be.
-  try {
-    await target.check({ timeout: 3000 });
-  } catch {
-    const id = await target.getAttribute("id");
-    const label = id ? page.locator(`label[for="${id}"]`).first() : target.locator("xpath=ancestor::label[1]");
-    await label.click({ timeout: 3000 });
-  }
+async function clickChoice(d: Driver, f: FormField, i: number) {
+  if (f.buttons) return d.click(`[data-jh="${f.id}"] [data-jh-opt="${i}"]`);
+  return d.check(`[data-jh-group="${f.id}"][data-jh-opt="${i}"]`);
 }
 
 /**
  * The dropdown's choices as they are now. Workday fetches its lists from the server after the
  * click, so wait up to `ms` for them to appear (or, with `not`, to change from that list).
  */
-async function readOptions(page: Page, f: FormField, ms: number, not?: string[]): Promise<string[]> {
+async function readOptions(d: Driver, f: FormField, ms: number, not?: string[]): Promise<string[]> {
   const until = Date.now() + ms;
   for (;;) {
-    const opts = (await page.evaluate(`${OPTIONS_JS}(${JSON.stringify(f.id)})`)) as string[];
+    const opts = await d.options(f.id);
     const fresh = opts.length > 0 && (!not || opts.join("\n") !== not.join("\n"));
     if (fresh || Date.now() >= until) return fresh ? opts : not ? [] : opts;
-    await page.waitForTimeout(250);
+    await d.wait(250);
   }
 }
 
 /** Open a custom dropdown and read its choices (empty for ones that search as you type). */
-async function openDropdown(page: Page, f: FormField): Promise<string[]> {
-  await at(page, f).click({ timeout: 4000 }).catch(() => {});
-  return readOptions(page, f, f.prompt ? 3000 : 600);
+async function openDropdown(d: Driver, f: FormField): Promise<string[]> {
+  await d.click(fieldSel(f)).catch(() => {});
+  return readOptions(d, f, f.prompt ? 3000 : 600);
 }
 
 /**
  * Choose in a custom dropdown. Fixed lists (Yes/No, countries) are matched as they are; search
  * boxes (location) get the answer typed in, then the suggestion that starts with it is taken.
  */
-async function pickInDropdown(page: Page, f: FormField, answer: string, options: string[]): Promise<string | null> {
-  const input = at(page, f);
+async function pickInDropdown(d: Driver, f: FormField, answer: string, options: string[]): Promise<string | null> {
+  const sel = fieldSel(f);
   let opts = options;
   let choice = opts.length ? pickOption(answer, opts) : null;
   // A list behind a button (Workday) can't be typed into: no match means asking you.
-  const typable = await input.evaluate((e) => e.tagName === "INPUT" || e.tagName === "TEXTAREA");
+  const typable = await d.typable(sel);
   if (!choice && !opts.length) {
     // The list may still be loading: give it a moment before falling back to typing a search.
-    opts = await readOptions(page, f, 2500);
+    opts = await readOptions(d, f, 2500);
     choice = opts.length ? pickOption(answer, opts) : null;
   }
   if (!choice && typable) {
-    await input.click({ timeout: 4000 }).catch(() => {});
-    await input.fill("");
-    await input.pressSequentially(answer.slice(0, 40), { delay: 35 });
-    await page.waitForTimeout(1200);
-    opts = (await page.evaluate(`${OPTIONS_JS}(${JSON.stringify(f.id)})`)) as string[];
+    await d.click(sel).catch(() => {});
+    await d.fill(sel, "");
+    await d.typeInto(sel, answer.slice(0, 40));
+    await d.wait(1200);
+    opts = await d.options(f.id);
     if (!opts.length) {
       // Workday's search boxes search when you press Enter.
-      await page.keyboard.press("Enter");
-      await page.waitForTimeout(1500);
-      opts = (await page.evaluate(`${OPTIONS_JS}(${JSON.stringify(f.id)})`)) as string[];
+      await d.key("Enter");
+      await d.wait(1500);
+      opts = await d.options(f.id);
     }
     const first = answer.toLowerCase().split(/[,\s]+/)[0];
     choice = pickOption(answer, opts) ?? opts.find((o) => o.toLowerCase().startsWith(first)) ?? null;
     if (!choice) {
       // Nothing found by searching ("How did you hear about us?" lists categories, not words to
       // search for): empty the box so the full list comes back, and choose from that.
-      await input.fill("").catch(() => {});
-      await page.waitForTimeout(300);
-      opts = await readOptions(page, f, 2500);
+      await d.fill(sel, "").catch(() => {});
+      await d.wait(300);
+      opts = await readOptions(d, f, 2500);
       choice = opts.length ? pickOption(answer, opts) : null;
     }
   }
   if (!choice) {
-    await input.fill("").catch(() => {});
-    await page.keyboard.press("Escape");
+    if (typable) await d.fill(sel, "").catch(() => {});
+    await d.key("Escape");
     return null;
   }
-  await page.locator(`[data-jh-pick="${opts.indexOf(choice)}"]`).first().click({ timeout: 4000 });
+  await clickPick(d, opts.indexOf(choice));
   // Some lists have a second level (Workday: "Career Website" → "PUMA Careers Site"): pick there
   // too, whatever it offers, after it has loaded.
-  const sub = await readOptions(page, f, 2500, opts);
+  const sub = await readOptions(d, f, 2500, opts);
   if (sub.length && !sub.includes(choice)) {
     const second = pickOption(answer, sub) ?? sub.find((o) => !/^other\b/i.test(o)) ?? null;
     if (second) {
-      await page.locator(`[data-jh-pick="${sub.indexOf(second)}"]`).first().click({ timeout: 4000 });
-      await page.waitForTimeout(300);
-      await page.keyboard.press("Escape").catch(() => {});
+      await clickPick(d, sub.indexOf(second));
+      await d.wait(300);
+      await d.key("Escape").catch(() => {});
       return `${choice} › ${second}`;
     }
-    await page.keyboard.press("Escape").catch(() => {});
+    await d.key("Escape").catch(() => {});
   }
   return choice;
 }
 
+/**
+ * Click a dropdown choice the reader marked (OPTIONS_JS). Some web components (SmartRecruiters')
+ * draw a choice's words through a slot, and a pointer click can't confirm it reached the
+ * choice: then press it from inside the page, which they handle the same way.
+ */
+async function clickPick(d: Driver, i: number) {
+  const sel = `[data-jh-pick="${i}"]`;
+  try {
+    await d.click(sel, 3000);
+  } catch {
+    await d.innerClick(sel);
+  }
+}
+
 /** "1999-08-15", "15 Aug 1999", "Immediately" (today) → "1999-08-15"; null when it isn't a date. */
-function toIsoDate(answer: string): string | null {
+export function toIsoDate(answer: string): string | null {
   const a = answer.trim();
   if (/^\d{4}-\d{2}-\d{2}$/.test(a)) return a;
   const at = /immediate|asap|right away|now/i.test(a) ? Date.now() : Date.parse(a);

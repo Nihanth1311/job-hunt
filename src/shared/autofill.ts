@@ -193,6 +193,13 @@ export const ANSWER_FIELDS: AnswerField[] = [
   { key: "degree", label: "Degree", group: "Education", placeholder: "B.Tech" },
   { key: "discipline", label: "Branch or major", group: "Education", placeholder: "Computer Science" },
   { key: "cgpa", label: "CGPA", group: "Education", placeholder: "8.4" },
+  {
+    key: "collegeStart",
+    label: "Started college (month and year)",
+    group: "Education",
+    placeholder: "Aug 2022",
+    hint: "Education entries on SmartRecruiters and Workday ask for a From date.",
+  },
   { key: "graduation", label: "Graduation (month and year)", group: "Education", placeholder: "May 2023" },
   { key: "twelfth", label: "Class 12 percentage", group: "Education", placeholder: "92%" },
   { key: "tenth", label: "Class 10 percentage", group: "Education", placeholder: "95%" },
@@ -515,7 +522,7 @@ const RULES: Rule[] = [
   B(/graduat/, "graduation"),
   P(/country/, "country"),
   P(/\bcity\b|location|where are you (currently )?(located|based)|where do you (currently )?(live|reside)/, "city"),
-  B(/gender|pronoun/, "gender"),
+  B(/gender|\bpronouns?\b/, "gender"),
   B(/disabilit|\bpwb?d\b|differently abled|handicap/, "disability"),
 ];
 
@@ -612,6 +619,10 @@ export function similarity(a: string, b: string): number {
   return total ? (2 * both) / total : 0;
 }
 
+/** Words most names of colleges and companies share: no help in telling two of them apart. */
+const COMMON_WORDS = /\b(the|of|and|for|in|at|university|universities|univ|college|institute|institution|school|academy|technology|technological|engineering|sciences?|management|national|international|state|private|limited|ltd|pvt|inc|llc|corp|corporation|company|co|group|india|indian)\b/g;
+const distinctive = (s: string) => s.replace(COMMON_WORDS, " ").replace(/\s+/g, " ").trim();
+
 /** Lowercase, letters, digits and "+" only, single spaces: for comparing an answer with an option. */
 const simple = (s: string) =>
   s
@@ -664,7 +675,11 @@ export function pickOption(answer: string, options: string[]): string | null {
     const match = opts.find((o) => group.test(o));
     if (match) return match;
   }
-  const scored = opts.map((o) => ({ o, s: similarity(a, simple(o)) })).sort((x, y) => y.s - x.s);
+  // Spelled a little differently ("Osmania Univ."): close letters, counting only the distinctive
+  // words. "Test University" and "Post University" share only "University", which says nothing.
+  const own = distinctive(a);
+  if (!own) return null;
+  const scored = opts.map((o) => ({ o, s: similarity(own, distinctive(simple(o))) })).sort((x, y) => y.s - x.s);
   return scored[0].s >= 0.75 ? scored[0].o : null;
 }
 
@@ -701,7 +716,8 @@ const SAME_THING = [
   /refer(red|ral)?\b|employee referral/i,
   /careers? (web ?)?(site|page|portal)|company (web ?)?site|corporate (web ?)?site|employer (web ?)?site|\bwebsite\b|job site/i,
   /job (board|portal|site)|online job/i,
-  /campus|university|college/i,
+  // Recruiting from colleges, not a college's name: "Test University" is not "Aalborg University".
+  /\bcampus\b|^(university|college)$|\b(university|college)\b.{0,20}\b(recruit|hiring|career|fair|event|placement|drive)/i,
   /\bb\.?\s?(tech|e|sc|com|ca|ba)\b|bachelor|undergraduate|graduate degree/i,
   /\bm\.?\s?(tech|e|sc|ca|ba|s)\b|master|post ?graduate|\bmba\b/i,
   /\bit\b|information technology|software|technology|computer/i,

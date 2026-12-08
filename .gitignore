@@ -43,3 +43,6 @@ next-env.d.ts
 
 # your private job-hunt database (never commit this)
 /data
+
+# the Chrome extension's build (npm run extension)
+/extension/dist/

@@ -9,15 +9,13 @@
 
 import type { Page } from "playwright-core";
 import type { AutofillQuestion, AutofillReport, HelperTask, RunStatus } from "../src/shared/autofill";
-import { fillForm } from "./fill";
-import { ADDS_JS, NEXT_JS, SCAN_JS, START_JS, STATE_JS, type FormField, type PageState } from "./scan";
+import { fillForm, refuseCookies } from "./fill";
+import { pwDriver } from "./pw-driver";
+import { ADDS_JS, BLOCKED, CHECK_FRAME, HUMAN_CHECK, isForm, NEXT_JS, SCAN_JS, START_JS, STATE_JS, WORKDAY_HOST, type FormField, type PageState } from "./scan";
 
 /** Safety stops: never work through more pages, or press more "Apply"-type start buttons, than this in one go. */
 const MAX_PAGES = 15;
 const MAX_STARTS = 4;
-/** What a bot wall calls itself. */
-const BLOCKED = /access denied|forbidden|are you a (robot|human)|verify (that )?you are (a )?human|unusual traffic|request blocked|attention required|just a moment/i;
-const WORKDAY_HOST = /^https:\/\/[^/]*\.(myworkdayjobs|myworkdaysite|workday)\.com\//i;
 
 /** One multi-page application being worked through. */
 export interface Flow {
@@ -47,8 +45,6 @@ export interface Outcome {
 const state = (page: Page) => page.evaluate(STATE_JS) as Promise<PageState>;
 const scan = (page: Page) => page.evaluate(SCAN_JS) as Promise<FormField[]>;
 
-/** A page worth filling: the application itself, not a job description with a search box. */
-const isForm = (fields: FormField[]) => fields.some((f) => f.kind === "file") || fields.filter((f) => f.kind !== "file").length >= 3;
 
 /** A short description of what the page shows now. Two different signatures mean the page changed (you signed in, or moved on). */
 export function signature(s: PageState, fields: FormField[]): string {
@@ -90,6 +86,7 @@ export async function advance(flow: Flow): Promise<Outcome> {
 
   for (let i = 0; i < MAX_PAGES; i++) {
     await settle(page);
+    await refuseCookies(pwDriver(page, flow.resumePath));
     const s = await state(page);
     let fields = await scan(page);
     flow.sig = signature(s, fields);
@@ -104,6 +101,16 @@ export async function advance(flow: Flow): Promise<Outcome> {
 
     // Some careers sites refuse a browser that a program controls and show a block page instead
     // of the job. Say so, with what to do, rather than waiting for a form that will never come.
+    if (fields.length <= 1) {
+      const words = `${s.heading} ${await page.title().catch(() => "")} ${((await page.evaluate("document.body ? document.body.innerText.slice(0, 1500) : ''").catch(() => "")) as string)}`;
+      const frames = page.frames().map((f) => f.url()).join(" ");
+      if (HUMAN_CHECK.test(words) || CHECK_FRAME.test(frames)) {
+        return out(
+          "waiting",
+          "The site wants a person to prove they're not a robot (a slider or a picture check). Do it yourself in the helper's Chrome; the helper never does these, and carries on by itself once the form shows. If it keeps coming back, apply to this one in your own browser.",
+        );
+      }
+    }
     if (!fields.length && BLOCKED.test(`${s.heading} ${await page.title().catch(() => "")}`)) {
       return out(
         "waiting",
@@ -113,12 +120,23 @@ export async function advance(flow: Flow): Promise<Outcome> {
 
     // My Experience with every section empty is still a page to fill: its Add buttons open entries.
     if (!isForm(fields) && !(flow.autoNext && ((await page.evaluate(ADDS_JS)) as string[]).length)) {
-      if (flow.autoNext && flow.starts < MAX_STARTS) {
+      // The job's own page: press its Apply. On Workday at any point (its start screens); on other
+      // sites only before any form page was filled, so an "Apply" that would send the
+      // application at the end is never pressed.
+      if ((flow.autoNext || !flow.pages.length) && flow.starts < MAX_STARTS) {
         const start = (await page.evaluate(`${START_JS}(${flow.resumePath ? "true" : "false"})`)) as string;
         if (start) {
           flow.starts++;
-          await page.locator("[data-jh-start]").first().click();
-          await page.waitForTimeout(2000);
+          const button = page.locator("[data-jh-start]").first();
+          await button.click({ timeout: 8000 }).catch(async () => {
+            // Something still covers it (a banner, a chat box): follow its link, or press it from inside the page.
+            const href = await button.evaluate((e) => (e instanceof HTMLAnchorElement ? e.href : "")).catch(() => "");
+            if (/^https?:\/\//i.test(href)) await page.goto(href, { waitUntil: "domcontentloaded", timeout: 60_000 });
+            else await button.evaluate((e) => (e as HTMLElement).click());
+          });
+          await page.waitForTimeout(2500);
+          // It opened the form in a new tab: the helper follows it there (index.ts, followTabs).
+          if (flow.page !== page) return out("waiting", `Pressed “${start}”: the form opened in a new tab. Filling it as soon as it appears.`);
           continue;
         }
       }
@@ -126,18 +144,25 @@ export async function advance(flow: Flow): Promise<Outcome> {
       if (next.kind === "submit" && flow.pages.length) {
         return out("review", `All pages are filled. Check everything in Chrome (Back takes you through the pages), then press ${next.text || "Submit"} yourself.`);
       }
+      // Where it's waiting, so a stuck run can be told apart from one waiting for you.
+      const where = `(Now on ${s.url.replace(/^https?:\/\//, "").slice(0, 90)}${s.heading ? `, “${s.heading}”` : ""}; ${fields.length} box${fields.length === 1 ? "" : "es"} seen.)`;
       return out(
         "waiting",
         flow.autoNext
-          ? "Waiting for the application form in Chrome. If it's stuck, press Apply there; it carries on by itself."
-          : "In Chrome, press Apply on the company's page (and sign in if it asks). Each form page is filled as soon as it appears.",
+          ? `Waiting for the application form in Chrome. If it's stuck, press Apply there; it carries on by itself. ${where}`
+          : `In Chrome, press Apply on the company's page (and sign in if it asks). Each form page is filled as soon as it appears. ${where}`,
       );
     }
 
     const step = s.step || s.heading || `Page ${flow.pages.length + 1}`;
     const firstVisit = !flow.pages.includes(step);
     if (firstVisit) flow.pages.push(step);
-    const result = await fillForm(page, task, flow.resumePath, { multipage: true, resumeDone: flow.resumeDone, firstVisit });
+    const result = await fillForm(pwDriver(page, flow.resumePath), task, {
+      multipage: true,
+      resumeDone: flow.resumeDone,
+      firstVisit,
+      noUpload: !!process.env.HELPER_NO_UPLOAD,
+    });
     if (result.uploaded) {
       flow.resumeDone = true;
       flow.resume ??= result.report.resume;
