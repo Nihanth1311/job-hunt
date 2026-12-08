@@ -11,3 +11,5 @@ docs
 !.env.example
 # The laptop helper never runs on the server
 helper
+# Nor does the Chrome extension (npm run extension builds it on your laptop)
+extension
