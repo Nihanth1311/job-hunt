@@ -574,6 +574,23 @@ the first time it's needed, and kept.
 say the same thing) rather than exact text, and give people sensible defaults instead of a blank
 form to fill.
 
+### Application answers become a questionnaire you finish once
+**Why:** the next step is Tailor & Apply, which fills a form and submits it without you. Then a
+pre-set "usual answer" you never looked at would go out under your name.
+**Change:** Profile → Application answers is a questionnaire with a progress line ("42 of 64
+answered"). Nothing counts until you've saved it; **Fill the usual answers** puts the usual ones in
+for you to check, and **Show only unanswered** lists what's left. `unansweredFields()` is what Tailor
+& Apply will check before starting. New questions: armed forces / veteran / ex-serviceman, security
+clearance, other work (moonlighting), referred by an employee, active backlogs, a gap in education or
+career, marital status, passport, category (General/OBC/SC/ST/EWS), and a new **Job conditions**
+group (weekends, travel, bond, contract roles, laptop and internet, the posting's salary range,
+serving notice, other offers, cities you'd work in). A new **Auto-apply** setting, "Tick agreement
+and consent boxes for you?", lets autofill tick "I certify…" boxes and sign by typing your name; on
+No they still come to you. US "protected veteran" questions now use your armed-forces answer instead
+of always declining.
+**Lesson:** a default is fine while a person checks every form. Once nobody checks, each answer has
+to be one the person actually gave.
+
 ### Autofill for Workday and every other company site
 **Problem:** most companies followed here (46 of 94) use Workday, and autofill only knew
 one-page forms, so in practice it couldn't apply to a single job in the feed.

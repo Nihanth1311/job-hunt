@@ -107,9 +107,11 @@ export interface AnswerField {
   /** "date": kept as YYYY-MM-DD and written in whatever format each form wants. "lines": a box with one entry per line. */
   type?: "date" | "lines";
   hint?: string;
+  /** Fine to leave empty: Tailor & Apply doesn't wait for it (e.g. no earlier jobs). */
+  optional?: boolean;
 }
 
-export const ANSWER_GROUPS = ["About you", "Usual yes/no questions", "Work", "Education", "Address", "Diversity (optional)"] as const;
+export const ANSWER_GROUPS = ["Auto-apply", "About you", "Usual yes/no questions", "Job conditions", "Work", "Education", "Address", "Diversity"] as const;
 export type AnswerGroup = (typeof ANSWER_GROUPS)[number];
 
 const YES_NO = ["Yes", "No"];
@@ -118,16 +120,26 @@ const DECLINE = "Prefer not to say";
 
 /** Questions application forms ask again and again. Your contact details come from About you. */
 export const ANSWER_FIELDS: AnswerField[] = [
+  {
+    key: "agreeForMe",
+    label: "Tick agreement and consent boxes for you?",
+    group: "Auto-apply",
+    options: YES_NO,
+    hint: "“I certify the information is true”, “I agree to the privacy notice”, signing by typing your name. No: those come to you.",
+  },
+
   { key: "dob", label: "Date of birth", group: "About you", type: "date" },
   { key: "nationality", label: "Nationality", group: "About you", default: "Indian" },
   { key: "languages", label: "Languages you speak", group: "About you", default: "English", placeholder: "English, Hindi, Telugu", hint: "Workday's Languages section gets one entry each, marked fluent." },
+  { key: "maritalStatus", label: "Marital status", group: "About you", options: ["Single", "Married", DECLINE] },
+  { key: "passport", label: "Have a valid passport?", group: "About you", options: YES_NO },
   { key: "howHeard", label: "How you heard about jobs", group: "About you", default: "Company careers site", hint: "Matched to each form's wording, e.g. “Barclays Careers Website”." },
 
   { key: "workAuthorization", label: "Authorised to work in India?", group: "Usual yes/no questions", options: YES_NO, default: "Yes" },
   { key: "needsSponsorship", label: "Need visa sponsorship?", group: "Usual yes/no questions", options: NO_YES, default: "No" },
   { key: "workedHereBefore", label: "Worked at the company you're applying to before?", group: "Usual yes/no questions", options: NO_YES, default: "No", hint: "If you have worked at one, Remember a different answer for that company when it asks." },
   { key: "appliedBefore", label: "Applied to the same company before?", group: "Usual yes/no questions", options: NO_YES, default: "No" },
-  { key: "relativesHere", label: "Relatives or family working at the company?", group: "Usual yes/no questions", options: NO_YES, default: "No" },
+  { key: "relativesHere", label: "Relatives or family working at the company (now or before)?", group: "Usual yes/no questions", options: NO_YES, default: "No" },
   { key: "boundByAgreement", label: "Bound by a non-compete or employment agreement?", group: "Usual yes/no questions", options: NO_YES, default: "No" },
   { key: "governmentOfficial", label: "A government official, or related to one?", group: "Usual yes/no questions", options: NO_YES, default: "No" },
   { key: "criminalRecord", label: "Any criminal conviction?", group: "Usual yes/no questions", options: NO_YES, default: "No" },
@@ -139,11 +151,27 @@ export const ANSWER_FIELDS: AnswerField[] = [
   { key: "dismissed", label: "Ever dismissed for misconduct?", group: "Usual yes/no questions", options: NO_YES, default: "No" },
   { key: "needsAdjustment", label: "Need an adjustment (accommodation) during hiring?", group: "Usual yes/no questions", options: YES_NO, hint: "Your own answer: no pre-set." },
   { key: "connectedPerson", label: "Related to a company stakeholder (client, supplier, regulator, PEP)?", group: "Usual yes/no questions", options: NO_YES, default: "No" },
-  { key: "willingToRelocate", label: "Willing to relocate?", group: "Usual yes/no questions", options: YES_NO },
-  { key: "openToOffice", label: "OK with hybrid or in-office work?", group: "Usual yes/no questions", options: YES_NO },
-  { key: "openToShifts", label: "OK with shifts (night or rotational)?", group: "Usual yes/no questions", options: YES_NO },
+  { key: "armedForces", label: "Served in the armed forces (Army, Navy, Air Force) or defence, or a veteran?", group: "Usual yes/no questions", options: NO_YES, default: "No" },
+  { key: "securityClearance", label: "Hold a government security clearance?", group: "Usual yes/no questions", options: NO_YES, default: "No" },
+  { key: "otherWork", label: "Any other job, business or freelance work alongside (moonlighting)?", group: "Usual yes/no questions", options: NO_YES, default: "No" },
+  { key: "referred", label: "Referred by an employee?", group: "Usual yes/no questions", options: NO_YES, default: "No" },
+  { key: "backlogs", label: "Any active backlogs (arrears) in your degree?", group: "Usual yes/no questions", options: NO_YES, default: "No" },
+  { key: "careerGap", label: "A gap in your education or career?", group: "Usual yes/no questions", options: NO_YES, default: "No" },
 
-  { key: "currentCompany", label: "Current company", group: "Work", hint: "Empty if you're not working now." },
+  { key: "willingToRelocate", label: "Willing to relocate?", group: "Job conditions", options: YES_NO },
+  { key: "preferredLocations", label: "Cities you'd work in", group: "Job conditions", placeholder: "Hyderabad, Bengaluru, Remote" },
+  { key: "openToOffice", label: "OK with hybrid or in-office work?", group: "Job conditions", options: YES_NO },
+  { key: "openToShifts", label: "OK with shifts (night or rotational)?", group: "Job conditions", options: YES_NO },
+  { key: "weekends", label: "OK working weekends when needed?", group: "Job conditions", options: YES_NO },
+  { key: "travel", label: "OK travelling for work?", group: "Job conditions", options: YES_NO },
+  { key: "bond", label: "OK signing a service agreement or bond?", group: "Job conditions", options: YES_NO },
+  { key: "contractRole", label: "Open to contract or temporary roles?", group: "Job conditions", options: YES_NO },
+  { key: "remoteSetup", label: "Own laptop and stable internet (for remote work)?", group: "Job conditions", options: YES_NO, default: "Yes" },
+  { key: "salaryRangeOk", label: "OK with the salary range a posting states?", group: "Job conditions", options: YES_NO, default: "Yes" },
+  { key: "servingNotice", label: "Serving your notice period now?", group: "Job conditions", options: NO_YES, default: "No" },
+  { key: "otherOffers", label: "Holding other job offers?", group: "Job conditions", options: NO_YES, default: "No" },
+
+  { key: "currentCompany", label: "Current company", group: "Work", hint: "Empty if you're not working now.", optional: true },
   { key: "currentTitle", label: "Current job title", group: "Work" },
   { key: "currentSince", label: "Started current job (month and year)", group: "Work", placeholder: "Jul 2023" },
   {
@@ -153,6 +181,7 @@ export const ANSWER_FIELDS: AnswerField[] = [
     type: "lines",
     placeholder: "Summer Intern | Genpact | May 2025 | Jun 2025",
     hint: "One per line, newest first: title | company | from | to (| city). Workday's Work Experience gets these after your current job.",
+    optional: true,
   },
   { key: "industry", label: "Industry you work in", group: "Work", placeholder: "Information Technology" },
   { key: "noticePeriod", label: "Notice period", group: "Work", placeholder: "Immediate, 30 days, 60 days…" },
@@ -172,24 +201,40 @@ export const ANSWER_FIELDS: AnswerField[] = [
   { key: "postalCode", label: "PIN code", group: "Address", placeholder: "500081" },
   { key: "state", label: "State", group: "Address", placeholder: "Telangana" },
 
-  { key: "gender", label: "Gender / gender identity", group: "Diversity (optional)", options: ["Male", "Female", "Non-binary", DECLINE] },
+  { key: "gender", label: "Gender / gender identity", group: "Diversity", options: ["Male", "Female", "Non-binary", DECLINE] },
   {
     key: "ethnicity",
     label: "Race / ethnicity",
-    group: "Diversity (optional)",
+    group: "Diversity",
     options: ["Asian", "White", "Black or African American", "Hispanic or Latino", "Two or more races", DECLINE],
     hint: "Matched to each form's wording, e.g. “Asian (India)”. Empty: the question is left empty.",
   },
   {
     key: "lgbtq",
     label: "Identify as LGBTQ+?",
-    group: "Diversity (optional)",
+    group: "Diversity",
     options: ["No", "Yes", DECLINE],
     hint: "Empty: No when your orientation is heterosexual, else “decline”.",
   },
-  { key: "orientation", label: "Sexual orientation", group: "Diversity (optional)", options: ["Heterosexual / straight", "Gay or lesbian", "Bisexual", DECLINE], hint: "Empty: “decline” is chosen." },
-  { key: "disability", label: "Disability", group: "Diversity (optional)", options: ["No", "Yes", DECLINE] },
+  { key: "orientation", label: "Sexual orientation", group: "Diversity", options: ["Heterosexual / straight", "Gay or lesbian", "Bisexual", DECLINE], hint: "Empty: “decline” is chosen." },
+  { key: "disability", label: "Disability", group: "Diversity", options: ["No", "Yes", DECLINE] },
+  { key: "category", label: "Category (India)", group: "Diversity", options: ["General", "OBC", "SC", "ST", "EWS", DECLINE] },
 ];
+
+/**
+ * The questions you haven't answered yet. Tailor & Apply waits until this is empty, so every form
+ * gets your own answer, never a guess. An answer counts once you've saved it (a pre-set "usual
+ * answer" only counts after you've saved it too). Not working now: current title and start date
+ * aren't needed.
+ */
+export function unansweredFields(fields: AnswerFields): AnswerField[] {
+  const working = !!fields.currentCompany?.trim();
+  return ANSWER_FIELDS.filter((f) => {
+    if (f.optional || fields[f.key]?.trim()) return false;
+    if (!working && (f.key === "currentTitle" || f.key === "currentSince")) return false;
+    return true;
+  });
+}
 
 const DEFAULTS: Record<string, string> = Object.fromEntries(ANSWER_FIELDS.filter((f) => f.default).map((f) => [f.key, f.default!]));
 
@@ -363,6 +408,9 @@ const CONTINUE = /(happy|wish|want|like|willing) to (continue|proceed) with (you
 const AGREEMENT =
   /\b(i agree|agree to|indicate your agreement|consent|acknowledge|certify|attest|i understand|terms (and|&) conditions|privacy (policy|notice)|declare that|confirm that|e ?signature|sign (here|below)|typ(e|ing) your (full |legal )?name)\b/;
 
+/** An agreement you sign by typing your name. */
+const SIGNATURE = /e ?signature|sign (here|below)|typ(e|ing) your (full |legal )?name|full name as (your )?signature/;
+
 /** First match wins. Patterns run on normQuestion(label). */
 const RULES: Rule[] = [
   // Never filled: hidden traps for bots, and optional fields that are better left empty.
@@ -394,7 +442,8 @@ const RULES: Rule[] = [
     return /heterosexual|straight/i.test(answerOf(c.fields, "orientation")) ? "No" : DECLINE;
   }),
   P(/sexual orientation|\borientation\b|sexuality/, (c) => answerOf(c.fields, "orientation") || DECLINE),
-  P(/veteran/, () => DECLINE),
+  // Military service, any country's ("protected veteran", "ex-serviceman", "Indian Army").
+  B(/\bveteran|\barmy\b|\bnavy\b|air force|armed forces|defen[cs]e (forces|services|personnel)|military|ex ?servicem[ae]n/, "armedForces"),
   // The usual yes/no questions, worded every way companies word them. Specific before general.
   B(/date of birth|\bdob\b|birth ?date|born on/, "dob"),
   B(/statutory auditor|external auditor|(employed|worked) .{0,60}\b(kpmg|deloitte|pwc|pricewaterhouse|ernst|\bey\b)\b/, "auditorEmployed"),
@@ -406,9 +455,18 @@ const RULES: Rule[] = [
   B(/dismissed|gross misconduct|terminated (for|due)|let go for/, "dismissed"),
   P(/\b18\b.{0,20}(years|older|age)|legal (working )?age|age of majority/, (c) => adult(answerOf(c.fields, "dob"))),
   B(/(previously|ever|before|formerly|in the past|prior).{0,40}(work|employ|consult|intern)|(work|employ|consult).{0,40}(before|previously|in the past)|former (employee|worker|intern)|ex employee|rehire/, "workedHereBefore"),
-  B(/(previously|ever|already|before) appl(y|ied)|appl(y|ied) .{0,40}(before|previously|in the past|last \d+ months)/, "appliedBefore"),
+  B(/(previously|ever|already|before) (appl(y|ied)|interviewed)|(appl(y|ied)|interviewed) .{0,40}(before|previously|in the past|last \d+ months)/, "appliedBefore"),
   B(/relative|family member|related to (any|an?) |related by (blood|marriage)|close personal relationship|spouse|immediate family|know (anyone|someone) .{0,20}work/, "relativesHere"),
+  B(/\bbond\b|service agreement|minimum (service|commitment) period|lock ?in period/, "bond"),
   B(/non ?compete|non ?solicit|restrictive covenant|employment agreements?|post ?employment restriction|bound by/, "boundByAgreement"),
+  B(/moonlight|dual employment|(other|another|second) (job|employment|business)|side (business|job|hustle)|freelanc/, "otherWork"),
+  B(/security clearance|clearance level/, "securityClearance"),
+  B(/(were|are|have) you (been )?referred|referred by (an?|any) (current )?(employee|staff)|is this (an )?(employee )?referral/, "referred"),
+  B(/backlogs?\b|arrears?\b/, "backlogs"),
+  B(/\bgap\b|break in (your )?(education|career|employment|studies)/, "careerGap"),
+  B(/marital|married/, "maritalStatus"),
+  B(/(have|hold|possess) (a |an )?(valid )?passport|passport (holder|available)/, "passport"),
+  B(/\bcaste\b|reservation category|social category|category .{0,20}(general|obc|sc|st|ews)|\bobc\b|\bews\b/, "category"),
   B(/government (official|employee|entity)|public official|politically exposed|\bpep\b|public office|government owned/, "governmentOfficial"),
   B(/convicted|criminal|felony|pending (criminal )?charges/, "criminalRecord"),
   B(/background (check|verification|screening)|drug (test|screen)/, "backgroundCheck"),
@@ -429,10 +487,18 @@ const RULES: Rule[] = [
     if (!deg) return null;
     return `${deg}${branch ? ` in ${branch}` : ""}${college ? `, ${college}` : ""}`;
   }),
+  B(/serving (your |the )?notice|currently (on|in|serving) (your )?notice|already resigned/, "servingNotice"),
+  B(/(other|any|another|existing|pending) (job )?offers?|offers? in hand/, "otherOffers"),
+  B(/weekends?/, "weekends"),
+  B(/contract(ual)? (role|position|basis|job|employment|opportunit)|(temporary|fixed term) (role|position|contract)|open to contract|contract to hire|\bc2h\b/, "contractRole"),
+  B(/laptop|own (device|computer|system)|internet (connection|connectivity)|broadband|wi ?fi\b|work from home set ?up/, "remoteSetup"),
+  B(/\b(comfortable|okay|ok|fine|happy|agree|acceptable|align)\b.{0,40}\b(salary|compensation|pay|ctc)\b|\b(salary|compensation|pay|ctc) (range|band|bracket)\b.{0,60}\b(acceptable|comfortable|ok with|okay with|fine with|work for you|align with)\b/, "salaryRangeOk"),
   B(/how soon|join us|joining (time|date|period)|when can you join/, "noticePeriod"),
   B(/sponsor/, "needsSponsorship"),
   B(/authori[sz]ed to work|legally (eligible|authori[sz]ed|able)|entitled to work|right to work|work permit|eligible to work/, "workAuthorization"),
   B(/relocat/, "willingToRelocate"),
+  B(/\btravel/, "travel"),
+  B(/preferred (work |job )?locations?|location preference|which (cities|city|locations?) .{0,30}(prefer|work|open)/, "preferredLocations"),
   B(/hybrid|on ?site|in office|in person|days (a|per|each) week|come (in)?to (the|our) office|work(ing)? from (the|our|one of our) offices?/, "openToOffice"),
   B(/notice period/, "noticePeriod"),
   B(/(current|present).{0,20}(ctc|compensation|salary|pay|package)/, "currentCtc"),
@@ -450,7 +516,7 @@ const RULES: Rule[] = [
   P(/country/, "country"),
   P(/\bcity\b|location|where are you (currently )?(located|based)|where do you (currently )?(live|reside)/, "city"),
   B(/gender|pronoun/, "gender"),
-  B(/disabilit/, "disability"),
+  B(/disabilit|\bpwb?d\b|differently abled|handicap/, "disability"),
 ];
 
 /** US diversity questions (race, veteran, ethnicity): the "decline" option, whatever the form calls it. */
@@ -486,7 +552,12 @@ export function decide(
   // ending in "?", else the last sentence), and only then at the whole text.
   const asks = questionParts(label).map((p) => normQuestion(p, ctx.company)).filter(Boolean);
   if (asks.some((a) => CONTINUE.test(a))) return { value: answerOf(ctx.bank.fields, "happyToContinue") || null, from: "bank" };
-  if (asks.some((a) => AGREEMENT.test(a))) return { value: null, agreement: true };
+  if (asks.some((a) => AGREEMENT.test(a))) {
+    // Profile → Auto-apply says yes: tick it, or sign by typing your name where that's how it's done.
+    if (answerOf(ctx.bank.fields, "agreeForMe") !== "Yes") return { value: null, agreement: true };
+    const signs = asks.some((a) => SIGNATURE.test(a));
+    return signs ? { value: ctx.contact.fullName || null, from: "profile" } : { value: "Yes", from: "bank" };
+  }
   if (learned !== undefined) return { value: learned, from: "learned" };
   for (const text of [...asks, n]) {
     for (const rule of RULES) {
@@ -566,7 +637,7 @@ export function pickOption(answer: string, options: string[]): string | null {
   if (yes || no) {
     // "No" is also "I do not require…", "None", "Not applicable"; "Yes" is also "I do", "I am".
     const NO_WORDS = /^(no|none|not|never|n a|i (do|am|have|would|will|shall|does) not|i (don|won|wouldn|haven) t|i m not|i have no|i (have |ve )?never|i neither|do not|does not|will not)\b/;
-    const YES_WORDS = /^(yes|i (do|am|have|require|would|will|need)|i m)\b/;
+    const YES_WORDS = /^(yes|i (do|am|have|require|would|will|need|agree|accept|consent|acknowledge|understand|certify|confirm)|i m|agree|accept|acknowledged?|confirm(ed)?)\b/;
     const matches = opts.filter((o) => (yes ? YES_WORDS.test(simple(o)) && !NO_WORDS.test(simple(o)) : NO_WORDS.test(simple(o))));
     // Several kinds of yes ("Yes - I am a citizen", "Yes - I have a visa"): a citizen's answer first.
     return matches.find((o) => /citizen/i.test(o)) ?? matches[0] ?? null;
