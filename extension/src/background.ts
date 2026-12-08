@@ -23,9 +23,12 @@ async function getSettings(): Promise<Settings | null> {
   return (settings as Settings | undefined) ?? null;
 }
 
-/** Runs live in session storage: kept while Chrome is open, across this worker's restarts. */
+/**
+ * Runs live in local storage, so reloading the extension (after an update) doesn't forget the
+ * application you're in the middle of. Tab ids change when Chrome restarts, so they're cleared then.
+ */
 async function getRuns(): Promise<Record<string, RunState>> {
-  const { runs } = await chrome.storage.session.get("runs");
+  const { runs } = await chrome.storage.local.get("runs");
   return (runs as Record<string, RunState> | undefined) ?? {};
 }
 
@@ -35,7 +38,7 @@ function changeRuns<T>(fn: (runs: Record<string, RunState>) => T | Promise<T>): 
   const next = queue.then(async () => {
     const runs = await getRuns();
     const out = await fn(runs);
-    await chrome.storage.session.set({ runs });
+    await chrome.storage.local.set({ runs });
     return out;
   });
   queue = next.catch(() => {});
@@ -127,11 +130,53 @@ async function take(task: HelperTask) {
     await report(task.runId, "error", "The form's address isn't a web page.");
     return;
   }
+  // You pressed "Fill this page" on a form already open: this run fills that tab.
+  const { adopt } = await chrome.storage.session.get("adopt");
+  const a = adopt as { tabId: number; at: number } | undefined;
+  const there = a && Date.now() - a.at < 5 * 60_000 ? await chrome.tabs.get(a.tabId).catch(() => null) : null;
+  if (there?.id !== undefined) {
+    await chrome.storage.session.remove("adopt");
+    const run = await changeRuns((runs) => {
+      runs[task.runId] = { runId: task.runId, tabId: there.id!, task, pages: [], filled: [], resumeDone: false, starts: MAX_STARTS_HERE, status: null };
+      return runs[task.runId];
+    });
+    await report(task.runId, "waiting", "Filling the form already open in your Chrome.");
+    await inject(there.id);
+    await chrome.tabs.sendMessage(there.id, { type: "task", run } satisfies ToTab).catch(() => {});
+    return;
+  }
   const tab = await chrome.tabs.create({ url: task.applyUrl, active: true });
   await changeRuns((runs) => {
     runs[task.runId] = { runId: task.runId, tabId: tab.id!, task, pages: [], filled: [], resumeDone: false, starts: 0, status: null };
   });
   await report(task.runId, "waiting", "Opened the job in a new tab in your Chrome. The form is filled as soon as it shows.");
+}
+
+/** An adopted form is past its job page: never press an Apply-type button there. */
+const MAX_STARTS_HERE = 99;
+
+/**
+ * Start the page script in a tab where it isn't running (yet): a tab opened before the extension
+ * was installed or reloaded. The page script ignores a second start.
+ */
+async function inject(tabId: number) {
+  await chrome.scripting.executeScript({ target: { tabId }, files: ["content.js"] }).catch(() => {});
+}
+
+/**
+ * "Fill this page" in the menu. A tab with a run: fill it now. Otherwise the next Autofill (or
+ * Carry on) you press in Job Hunt fills this tab instead of opening a new one.
+ */
+async function fillTab(tabId: number): Promise<string> {
+  const run = await runOfTab(tabId);
+  if (run) {
+    await inject(tabId);
+    await chrome.tabs.sendMessage(tabId, { type: "task", run } satisfies ToTab).catch(() => {});
+    return "Filling this page.";
+  }
+  await chrome.storage.session.set({ adopt: { tabId, at: Date.now() } });
+  pollSoon();
+  return "Now press Autofill (or Carry on) on this job in Job Hunt: that run fills this page instead of opening a new tab.";
 }
 
 /** Stop tracking a run; close its tab when it was cancelled on the site. */
@@ -241,6 +286,8 @@ async function onMessage(msg: ToBackground, sender: chrome.runtime.MessageSender
       return popupState();
     case "settings":
       return popupState();
+    case "fillTab":
+      return { message: await fillTab(msg.tabId) };
     case "autoNext": {
       const s = await getSettings();
       if (s) await chrome.storage.local.set({ settings: { ...s, autoNext: msg.on } });
@@ -285,5 +332,16 @@ chrome.alarms.onAlarm.addListener((a) => {
   if (a.name === POLL) void poll();
 });
 const startPolling = () => void chrome.alarms.create(POLL, { periodInMinutes: 0.5 });
-chrome.runtime.onInstalled.addListener(startPolling);
-chrome.runtime.onStartup.addListener(startPolling);
+chrome.runtime.onInstalled.addListener(() => {
+  startPolling();
+  // Installed or reloaded: Chrome doesn't restart the page script in tabs already open, so
+  // start it again where an application is in progress.
+  void getRuns().then(async (runs) => {
+    for (const r of Object.values(runs)) if (await chrome.tabs.get(r.tabId).catch(() => null)) await inject(r.tabId);
+  });
+});
+chrome.runtime.onStartup.addListener(() => {
+  startPolling();
+  // A new Chrome session: its tabs have new ids, so no run points at a real tab any more.
+  void chrome.storage.local.remove("runs");
+});

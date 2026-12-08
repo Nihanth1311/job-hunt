@@ -108,6 +108,24 @@ export const scan = () => (() => {
   };
   // What a dropdown shows before anything is chosen: not an answer, and not a choice.
   const PLACEHOLDER = /^(-+\s*)?(select|choose|please select|please choose|pick one|none selected|no selection)\b.{0,24}$|^[-–—.\s]*$/i;
+  // The words a component around el holds in its own (light) DOM, choices and lists left out.
+  const hostedText = (el) => {
+    if (rootOf(el) === document) return "";
+    for (let n = el.getRootNode().host, i = 0; n && i < 4; n = n.getRootNode().host, i++) {
+      const parts = [];
+      const walk = document.createTreeWalker(n, NodeFilter.SHOW_TEXT);
+      for (let t = walk.nextNode(); t; t = walk.nextNode()) {
+        const p = t.parentElement;
+        if (p && p.closest("[role=option], [role=listbox], script, style, [hidden]")) continue;
+        if (p && /dropdown-item|option/i.test(p.tagName)) continue;
+        parts.push(t.nodeValue);
+      }
+      const said = denoise(clean(parts.join(" ")));
+      if (said && said.length <= 600) return said;
+      if (said) return "";
+    }
+    return "";
+  };
   const labelOf = (el) => {
     const own = forLabel(el);
     if (own && denoise(txt(own)) && !/^attach$/i.test(txt(own))) return { text: denoise(txt(own)), el: own };
@@ -123,6 +141,10 @@ export const scan = () => (() => {
     if (denoise(t.text)) return { text: denoise(t.text), el: t.el };
     const aria = denoise(el.getAttribute("aria-label"));
     if (aria) return { text: aria, el: null };
+    // A web component's field whose own <label> holds just "*" (SmartRecruiters' screening
+    // questions): the question is the text put inside a component around it.
+    const hosted = hostedText(el);
+    if (hosted) return { text: hosted, el: { textContent: hosted + (own && starred(own) ? "*" : "") } };
     const lone = loneLabel(el);
     if (lone.text) return lone;
     return { text: clean(el.getAttribute("placeholder") || el.name || ""), el: null };
@@ -144,7 +166,7 @@ export const scan = () => (() => {
 
   const out = [];
   const doneGroups = new Set();
-  for (const el of deep("input, textarea, select, button[data-option], button[aria-haspopup=listbox], [role=combobox]")) {
+  for (const el of deep("input, textarea, select, button[data-option], button[aria-haspopup=listbox], [role=combobox], [role=radio]")) {
     if (inMenu(el)) continue;
     if (el.getAttribute("data-automation-id") === "beecatcher") continue; // Workday's trap for bots
     const type = (el.getAttribute("type") || el.tagName).toLowerCase();
@@ -172,6 +194,40 @@ export const scan = () => (() => {
       const t = titleOf(wrap.closest("[data-automation-id^=formField-], fieldset") || wrap);
       const shown = boxes.map((b) => (b.value || "").replace(/^(mm|dd|yyyy)$/i, "")).join("");
       add({ id: tag(wrap), kind: "date", label: t.text || labelOf(el).text, required: boxes.some((b) => b.getAttribute("aria-required") === "true") || starred(t.el), value: shown, dateParts: parts });
+      continue;
+    }
+
+    // Radio buttons that aren't <input>s (SmartRecruiters' spl-radio, ARIA radio groups): one
+    // question per group; each choice's words are its aria-label or label attribute, or its text.
+    if (el.getAttribute("role") === "radio" && el.tagName !== "INPUT") {
+      const group = el.closest("[role=radiogroup], spl-radio-group") || el.parentElement;
+      if (!group || doneGroups.has(group)) continue;
+      doneGroups.add(group);
+      const opts = [...group.querySelectorAll("[role=radio]")].filter((o) => o.tagName !== "INPUT");
+      if (!opts.length || !opts.some(vis)) continue;
+      const optName = (o) => clean(o.getAttribute("aria-label") || o.getAttribute("label") || o.innerText || o.textContent || o.getAttribute("value") || "");
+      const names = opts.map(optName);
+      const id = tag(group);
+      opts.forEach((o, i) => (o.dataset.jhOpt = String(i)));
+      // The question: what the group is labelled by, else the group's own words without the choices.
+      let q = denoise(byIds(group.getAttribute("aria-labelledby"), group));
+      let raw = "";
+      if (!q) {
+        raw = group.textContent || "";
+        for (const n of names) if (n) raw = raw.split(n).join(" ");
+        q = denoise(clean(raw));
+      }
+      if (!q) q = labelOf(group).text;
+      const picked = opts.find((o) => o.getAttribute("aria-checked") === "true");
+      add({
+        id,
+        kind: "radio",
+        label: q,
+        required: group.hasAttribute("required") || group.getAttribute("aria-required") === "true" || /[*✱]/.test(raw),
+        value: picked ? optName(picked) : "",
+        options: names,
+        buttons: true,
+      });
       continue;
     }
 

@@ -3,7 +3,7 @@
   "name": "Job Hunt Autofill",
   "version": "0.1.0",
   "description": "Fills job application forms in your own Chrome from your Job Hunt profile. You press Submit.",
-  "permissions": ["storage", "alarms", "tabs"],
+  "permissions": ["storage", "alarms", "tabs", "scripting"],
   "host_permissions": ["<all_urls>"],
   "background": { "service_worker": "background.js" },
   "content_scripts": [

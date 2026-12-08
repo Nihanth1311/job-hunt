@@ -53,6 +53,14 @@ $("link").onclick = async () => {
   $("link").textContent = "Link";
 };
 $("unlink").onclick = async () => show(await send({ type: "unlink" }));
+$("fillTab").onclick = async () => {
+  // The tab you're looking at: a form you opened yourself, or one the extension lost track of.
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (tab?.id === undefined) return;
+  const answer = (await chrome.runtime.sendMessage({ type: "fillTab", tabId: tab.id } satisfies ToBackground)) as { message: string };
+  $("fillMsg").hidden = false;
+  $("fillMsg").textContent = answer.message;
+};
 $<HTMLInputElement>("autoNext").onchange = async (e) => show(await send({ type: "autoNext", on: (e.target as HTMLInputElement).checked }));
 
 void send({ type: "settings" }).then(show);

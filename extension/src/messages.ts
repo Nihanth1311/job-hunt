@@ -40,7 +40,8 @@ export type ToBackground =
   | { type: "link"; site: string; token: string }
   | { type: "unlink" }
   | { type: "settings" }
-  | { type: "autoNext"; on: boolean };
+  | { type: "autoNext"; on: boolean }
+  | { type: "fillTab"; tabId: number };
 
 export interface Hello {
   run: RunState | null;

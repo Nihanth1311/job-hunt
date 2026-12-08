@@ -183,6 +183,11 @@ const deepDisabled = () => {
 /** Every 2 seconds: submitted? changed? If the page changed, take a step. */
 async function tick(force = false) {
   if (!run || busy) return;
+  // The extension was reloaded: this copy is cut off, and the new one carries on.
+  if (!chrome.runtime?.id) {
+    run = null;
+    return;
+  }
   if (SUBMITTED_URL.test(location.href) || (run.pages.length > 0 && SUBMITTED_TEXT.test(bodyText()))) {
     await say("submitted", "Submitted.");
     run = null;
@@ -216,25 +221,39 @@ function watchJobHunt() {
   );
 }
 
+/** Look at the page every 2 seconds (started once, when this tab gets a run). */
+let looping = false;
+function loop() {
+  if (looping) return;
+  looping = true;
+  setInterval(() => void tick(), 2000);
+}
+
 async function main() {
-  const hello = await send<Hello>({ type: "hello" }).catch(() => null);
-  if (!hello) return;
-  if (hello.jobHunt) watchJobHunt();
-  if (!hello.run) return;
-  run = hello.run;
-  autoNext = hello.autoNext;
+  // One page script per tab. One left from before the extension was reloaded can no longer talk
+  // to it (chrome.runtime.id is gone): this one takes over.
+  const w = window as unknown as { __jhAlive?: () => boolean };
+  if (w.__jhAlive?.()) return;
+  w.__jhAlive = () => !!chrome.runtime?.id;
+  // Listen first: a run can arrive later ("Fill this page", or answers you gave on Job Hunt).
   chrome.runtime.onMessage.addListener((m: ToTab) => {
     if (m.type === "released") {
       if (run?.runId === m.runId) run = null;
       return;
     }
-    // You answered questions on Job Hunt: fill those in now.
     run = m.run;
+    loop();
     void tick(true);
   });
+  const hello = await send<Hello>({ type: "hello" }).catch(() => null);
+  if (!hello) return;
+  autoNext = hello.autoNext;
+  if (hello.jobHunt) watchJobHunt();
+  if (!hello.run) return;
+  run = hello.run;
   await sleep(1500); // let the page draw itself
+  loop();
   void tick(true);
-  setInterval(() => void tick(), 2000);
 }
 
 void main();

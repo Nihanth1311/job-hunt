@@ -480,6 +480,14 @@ const RULES: Rule[] = [
   B(/\bshifts?\b|night shift|rotational/, "openToShifts"),
   P(/currently (employed|working)|are you (currently )?employed/, (c) => (answerOf(c.fields, "currentCompany") ? "Yes" : "No")),
   // Workday's "Citizenship Status": the country first, then "Citizen (India)" inside it.
+  // "Best describes your current visa status": no visa needed when you're authorised and need no sponsorship.
+  P(/(visa|immigration|residency|work authori[sz]ation) status|status .{0,20}\b(visa|immigration)\b/, (c) =>
+    /^yes/i.test(answerOf(c.fields, "workAuthorization") ?? "") && !/^yes/i.test(answerOf(c.fields, "needsSponsorship") ?? "") ? "Citizen or otherwise authorized to work without visa" : null,
+  ),
+  // "SAP's language is English… your level?": Fluent, when English is one of your languages.
+  P(/\benglish\b.{0,160}\b(level|proficien\w*|fluen\w*|knowledge|skills?)\b|\b(level|proficiency|fluency|command) (of|in) english\b/, (c) =>
+    /english/i.test(answerOf(c.fields, "languages") ?? "") ? "Fluent" : null,
+  ),
   P(/citizenship status|citizen(ship)? type/, (c) => {
     const nat = answerOf(c.fields, "nationality") ?? "";
     const country = c.contact.country && (!nat || simple(nat).startsWith(simple(c.contact.country).slice(0, 4))) ? c.contact.country : nat;

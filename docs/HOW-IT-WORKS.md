@@ -682,6 +682,33 @@ tests still pass.
 **Lesson:** a site's own "we'll read your resume" feature is a guess you didn't make. Fill from
 what the person actually wrote.
 
+### SmartRecruiters' second page, and an extension that forgot after a reload
+**Problem:** on SAP's "Preliminary questions" page the extension filled nothing, for two reasons:
+- **Its questions were invisible to the form reader.** The Yes/No questions are `spl-radio`
+  elements with `role="radio"` and `label="Yes"`, not `<input type=radio>`. Each search box's
+  `<label>` holds only "*", and the question is text placed in a component around it.
+- **Reloading the extension (to update it) cleared its runs**, which lived in session storage.
+  Chrome also doesn't restart a content script in tabs that are already open.
+**Change:**
+- **Radio groups:** the reader handles ARIA radio groups that aren't inputs. The question is the
+  group's own text without the choices, and each choice's words are its `aria-label` or `label`.
+- **Labels:** a field whose label is empty or only "*" takes its question from the text held by a
+  component around it.
+- **New rules:** visa status ("Citizen or otherwise authorized to work without visa", when you're
+  authorised and need no sponsorship) and English level (Fluent).
+- **Runs survive a reload:** they're kept in local storage, and the extension restarts itself in
+  their tabs after a reload.
+- **"Fill this page"** in the menu fills the open tab with the next Autofill or Carry on you press
+  in Job Hunt, for forms you opened yourself or ones the extension lost track of.
+**Tested:**
+- On a stand-in page built like SAP's (custom radio groups, a label of only "*"), it answered Yes,
+  No, Male and the visa status, pressed Next and stopped at Submit, both normally and through
+  "Fill this page".
+- The automated test browser blocks an extension that reloads itself, so the reload path wasn't
+  tested there.
+**Lesson:** "it did nothing" has two suspects: it couldn't see the page, or it no longer knew
+which application the page belonged to. Here both were true.
+
 ### Autofill for Workday and every other company site
 **Problem:** most companies followed here (46 of 94) use Workday, and autofill only knew
 one-page forms, so in practice it couldn't apply to a single job in the feed.
