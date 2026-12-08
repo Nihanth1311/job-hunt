@@ -34,6 +34,8 @@ export interface Flow {
   index: number;
   status: RunStatus | null;
   busy: boolean;
+  /** Per page: boxes already handled and whether the resume went on, so a page is never filled twice. */
+  memo?: Map<string, { handled: Set<string>; resume: boolean }>;
 }
 
 export interface Outcome {
@@ -157,14 +159,21 @@ export async function advance(flow: Flow): Promise<Outcome> {
     const step = s.step || s.heading || `Page ${flow.pages.length + 1}`;
     const firstVisit = !flow.pages.includes(step);
     if (firstVisit) flow.pages.push(step);
+    flow.memo ??= new Map();
+    const key = `${s.url}::${step}`;
+    const memo = flow.memo.get(key) ?? { handled: new Set<string>(), resume: false };
+    flow.memo.set(key, memo);
     const result = await fillForm(pwDriver(page, flow.resumePath), task, {
       multipage: true,
       resumeDone: flow.resumeDone,
       firstVisit,
+      handled: memo.handled,
+      resumeHere: memo.resume,
       noUpload: !!process.env.HELPER_NO_UPLOAD,
       workday: WORKDAY_HOST.test(page.url()),
     });
     if (result.uploaded) {
+      memo.resume = true;
       flow.resumeDone = true;
       flow.resume ??= result.report.resume;
     }

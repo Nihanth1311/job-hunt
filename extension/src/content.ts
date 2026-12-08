@@ -25,6 +25,13 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const bodyText = () => (document.body ? document.body.innerText.slice(0, 6000) : "");
 
 let run: RunState | null = null;
+
+/**
+ * Per page (address and step): the boxes already handled, and whether the resume went on. A page
+ * that changes after filling (a site adding entries from your resume, a question revealing another)
+ * is filled only where it's new: nothing is typed or attached twice.
+ */
+const pageMemo = new Map<string, { handled: Set<string>; resume: boolean }>();
 let autoNext = true;
 let busy = false;
 let sig = "";
@@ -130,7 +137,11 @@ async function step(): Promise<boolean> {
   const firstVisit = !run.pages.includes(stepName);
   if (firstVisit) run.pages.push(stepName);
   const multipage = !task.platform || MULTI_PAGE.includes(task.platform);
-  const result = await fillForm(d, task, { multipage, resumeDone: run.resumeDone, firstVisit, workday });
+  const key = `${location.origin}${location.pathname}::${stepName}`;
+  const memo = pageMemo.get(key) ?? { handled: new Set<string>(), resume: false };
+  pageMemo.set(key, memo);
+  const result = await fillForm(d, task, { multipage, resumeDone: run.resumeDone, firstVisit, workday, handled: memo.handled, resumeHere: memo.resume });
+  if (result.uploaded) memo.resume = true;
   if (!run) return false;
   if (result.uploaded) {
     run.resumeDone = true;

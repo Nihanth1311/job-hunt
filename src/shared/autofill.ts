@@ -508,7 +508,7 @@ const RULES: Rule[] = [
   B(/contract(ual)? (role|position|basis|job|employment|opportunit)|(temporary|fixed term) (role|position|contract)|open to contract|contract to hire|\bc2h\b/, "contractRole"),
   B(/laptop|own (device|computer|system)|internet (connection|connectivity)|broadband|wi ?fi\b|work from home set ?up/, "remoteSetup"),
   B(/\b(comfortable|okay|ok|fine|happy|agree|acceptable|align)\b.{0,40}\b(salary|compensation|pay|ctc)\b|\b(salary|compensation|pay|ctc) (range|band|bracket)\b.{0,60}\b(acceptable|comfortable|ok with|okay with|fine with|work for you|align with)\b/, "salaryRangeOk"),
-  B(/how soon|join us|joining (time|date|period)|when can you join/, "noticePeriod"),
+  B(/how soon|join us|joining (time|date|period)|when can you join|available to (join|start) \(?in (days|weeks)|days to join|join(ing)? in (how many )?days/, "noticePeriod"),
   B(/sponsor/, "needsSponsorship"),
   B(/authori[sz]ed to work|legally (eligible|authori[sz]ed|able)|entitled to work|right to work|work permit|eligible to work/, "workAuthorization"),
   B(/relocat/, "willingToRelocate"),

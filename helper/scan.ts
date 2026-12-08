@@ -364,7 +364,7 @@ export const SCAN_JS = String.raw`(() => {
         required: el.required || el.getAttribute("aria-required") === "true" || starred(labelOf(el).el) || (!!el.closest(BOX) && starred(titleOf(el.closest(BOX)).el)) || out.starred,
         value: "",
         context: clean(out.text + " " + own).slice(0, 300),
-        hasFile: !!(zone && zone.querySelector("[data-automation-id^=file-upload-item], [data-automation-id=file-upload-successful], [data-automation-id=delete-file]")),
+        hasFile: !!(el.files && el.files.length) || !!(zone && zone.querySelector("[data-automation-id^=file-upload-item], [data-automation-id=file-upload-successful], [data-automation-id=delete-file]")),
       });
       continue;
     }

@@ -733,6 +733,23 @@ the same 16 boxes.
 **Lesson:** a fixed wait is either too long (slow) or too short (flaky). Wait for the thing itself,
 with a limit.
 
+### Keka: "Skill already added", again and again
+**Problem:** on Aecor Digital's Keka form a "Skill already added" alert kept coming back. Attaching
+the resume makes Keka read it and add Experience entries and skills to the page. That change made
+the (now quicker) extension fill the page again, and Keka's resume box didn't look filled, so the
+resume went on again. Keka read it again and tried to add the same skills: a loop.
+**Change:**
+- Each page (address and step) keeps a memory of the boxes handled and whether the resume went on,
+  in the extension and the laptop helper. A page that changes after filling is filled only where
+  it's new: nothing is typed or attached twice.
+- A file box holding a file (`input.files`) counts as filled.
+- Captcha boxes are always left to you.
+- "Available To Join (in days)" gets your notice period.
+**Tested** on a stand-in page that adds entries and a skill on each upload and raises the same alert
+on a second one: one upload, no alert, 60 days filled, captcha left empty. Same with the helper.
+**Lesson:** "look again when the page changes" needs "and don't redo what's done", or the page's
+own reaction to you becomes the next trigger.
+
 ### Autofill for Workday and every other company site
 **Problem:** most companies followed here (46 of 94) use Workday, and autofill only knew
 one-page forms, so in practice it couldn't apply to a single job in the feed.

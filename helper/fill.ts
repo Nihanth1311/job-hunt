@@ -32,6 +32,14 @@ export interface FillOptions {
   noUpload?: boolean;
   /** A Workday form: it reads the resume after the upload, so give it its time before moving on. */
   workday?: boolean;
+  /**
+   * Boxes already handled on this page (their marks), left alone, and added to as this fill goes.
+   * A page that changes after being filled (Keka adds entries from your resume) is then filled
+   * only where it's new, instead of from the top again.
+   */
+  handled?: Set<string>;
+  /** The resume already went onto this page: never attach it again (each upload can make the site re-read it). */
+  resumeHere?: boolean;
 }
 
 const RESUME = /resume|\bcv\b|curriculum/i;
@@ -77,7 +85,8 @@ export async function fillForm(d: Driver, task: HelperTask, opts: FillOptions = 
   let resumeField = files.find((f) => RESUME.test(`${f.label} ${f.context}`) && (opts.multipage || !AUTOFILL_BOX.test(f.context ?? "")));
   // Workday's first page ("Autofill with Resume") has one unnamed upload box: that's the resume.
   if (!resumeField && opts.multipage && files.length === 1) resumeField = files[0];
-  const wantResume = resumeField && !resumeField.hasFile && !(opts.resumeDone && !resumeField.required);
+  const wantResume =
+    resumeField && !resumeField.hasFile && !opts.resumeHere && !opts.handled?.has(resumeField.id) && !(opts.resumeDone && !resumeField.required);
   let uploaded = false;
   if (!wantResume) {
     if (!resumeField && !opts.multipage) notes.push("No resume upload on this form.");
@@ -103,7 +112,7 @@ export async function fillForm(d: Driver, task: HelperTask, opts: FillOptions = 
   }
 
   // Answering a question can reveal another ("If yes, which…?"), so look again after each pass.
-  const done = new Set<string>(resumeField ? [resumeField.id] : []);
+  const done = new Set<string>([...(opts.handled ?? []), ...(resumeField ? [resumeField.id] : [])]);
   for (let pass = 0; pass < 3; pass++) {
     const todo = fields.filter((f) => !done.has(f.id));
     if (!todo.length) break;
@@ -116,6 +125,7 @@ export async function fillForm(d: Driver, task: HelperTask, opts: FillOptions = 
     await d.wait(250);
     fields = await d.scan();
   }
+  for (const id of done) opts.handled?.add(id);
 
   // A form that creates an account as part of applying asks you to choose a password. The helper
   // never types passwords (or one-time codes): each empty box is listed as yours to fill in Chrome.
@@ -145,6 +155,11 @@ async function fillField(
   dialCode = false,
 ) {
   const label = f.label || "(unlabelled question)";
+  // A captcha is for a person to type: never filled, always yours.
+  if (/captcha|security code|characters (shown|you see)|code (shown|in the image)/i.test(`${label} ${f.context ?? ""}`)) {
+    if (!f.value) questions.push({ label: `${label} (type it yourself)`, kind: f.kind, required: true, manual: true });
+    return;
+  }
   if (f.kind === "file") {
     // The resume is done; a cover letter or other document is yours to add for now.
     if (!f.hasFile && !AUTOFILL_BOX.test(f.context ?? "") && f.required)
