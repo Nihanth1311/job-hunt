@@ -9,6 +9,7 @@
 
 import type { Page } from "playwright-core";
 import type { AutofillQuestion, AutofillReport, HelperTask, RunStatus } from "../src/shared/autofill";
+import { isJobBoard } from "../src/shared/core/links";
 import { fillForm, refuseCookies } from "./fill";
 import { pwDriver } from "./pw-driver";
 import { ADDS_JS, BLOCKED, CHECK_FRAME, HUMAN_CHECK, isForm, NEXT_JS, SCAN_JS, START_JS, STATE_JS, WORKDAY_HOST, type FormField, type PageState } from "./scan";
@@ -88,6 +89,11 @@ export async function advance(flow: Flow): Promise<Outcome> {
 
   for (let i = 0; i < MAX_PAGES; i++) {
     await settle(page);
+    // A job board (LinkedIn, Naukri…): their terms forbid automating them. Nothing there is
+    // pressed or filled; you press Apply in Chrome, and the company site it opens is filled.
+    if (isJobBoard(page.url())) {
+      return out("waiting", `On ${new URL(page.url()).hostname.replace(/^www\./, "")}: press Apply there yourself in Chrome (job boards' rules forbid autofill on them). The company's form is filled as soon as it opens.`);
+    }
     await refuseCookies(pwDriver(page, flow.resumePath));
     const s = await state(page);
     let fields = await scan(page);

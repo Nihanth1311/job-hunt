@@ -8,6 +8,8 @@ export interface RunState {
   runId: string;
   /** The tab it's in (it moves to a new tab when the careers page opens the form in one). */
   tabId: number;
+  /** The tab it moved from, to go back to if the new one is closed before any page was filled. */
+  prevTabId?: number;
   task: HelperTask;
   /** The steps filled so far ("My Information", "Page 2"…). */
   pages: string[];

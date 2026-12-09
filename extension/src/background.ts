@@ -310,6 +310,7 @@ chrome.tabs.onCreated.addListener((tab) => {
   void changeRuns((runs) => {
     const run = Object.values(runs).find((r) => r.tabId === tab.openerTabId);
     if (run && !run.pages.length) {
+      run.prevTabId = run.tabId;
       run.tabId = tab.id!;
       run.starts = 0;
       return run.runId;
@@ -324,6 +325,20 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   void (async () => {
     const run = await runOfTab(tabId);
     if (!run || run.status === "submitted") return;
+    // A tab opened from the job page (a link, not the form) and closed before anything was
+    // filled: the run goes back to the job page.
+    const back = !run.pages.length && run.prevTabId !== undefined ? await chrome.tabs.get(run.prevTabId).catch(() => null) : null;
+    if (back?.id !== undefined) {
+      const moved = await changeRuns((runs) => {
+        const r = runs[run.runId];
+        if (!r) return null;
+        r.tabId = back.id!;
+        delete r.prevTabId;
+        return r;
+      });
+      if (moved) await chrome.tabs.sendMessage(back.id, { type: "task", run: moved } satisfies ToTab).catch(() => {});
+      return;
+    }
     await forget(run.runId, false);
     await report(run.runId, "error", "The form's tab was closed before it was submitted. Press Autofill to open it again.").catch(() => {});
   })();

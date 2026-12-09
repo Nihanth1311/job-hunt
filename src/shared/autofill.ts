@@ -12,7 +12,7 @@ import type { Profile } from "./types";
  * workday: an account per company; you sign in, then it fills page after page up to Review.
  * site: any other company careers site; you move through it, each form page is filled as it appears.
  */
-export const AUTOFILL_PLATFORMS = ["greenhouse", "lever", "ashby", "workday", "site"] as const;
+export const AUTOFILL_PLATFORMS = ["greenhouse", "lever", "ashby", "workday", "site", "board"] as const;
 export type AutofillPlatform = (typeof AUTOFILL_PLATFORMS)[number];
 
 export const PLATFORM_LABEL: Record<AutofillPlatform, string> = {
@@ -21,10 +21,11 @@ export const PLATFORM_LABEL: Record<AutofillPlatform, string> = {
   ashby: "Ashby",
   workday: "Workday",
   site: "company careers site",
+  board: "job board",
 };
 
 /** Forms the helper moves through page by page. */
-export const MULTI_PAGE: AutofillPlatform[] = ["workday", "site"];
+export const MULTI_PAGE: AutofillPlatform[] = ["workday", "site", "board"];
 
 export const applyUrlFor = (platform: AutofillPlatform, slug: string, id: string) => {
   const s = encodeURIComponent(slug);
@@ -43,7 +44,9 @@ export const applyUrlFor = (platform: AutofillPlatform, slug: string, id: string
  *   1. a Greenhouse, Lever or Ashby address → that board's own application form;
  *   2. a Workday address → opened as it is (the helper presses Apply);
  *   3. any other site that isn't a job board → guided mode;
- *   4. only job-board links (LinkedIn, Naukri, Indeed…) → null: their terms forbid it.
+ *   4. only job-board links (LinkedIn, Naukri, Indeed…) → the board's page, opened for you. Their
+ *      terms forbid automating them, so nothing there is pressed or filled: you press Apply, and the
+ *      company site it leads to is filled as usual.
  * A board job whose posting lives on the company's own domain (stripe.com/jobs/…) falls under
  * rule 3: the job row doesn't keep the board's name and id, so its form can't be worked out.
  */
@@ -56,7 +59,9 @@ export function applyTarget(job: { url: string; companyUrl: string | null }): { 
   const workday = links.find((l) => /(^|\.)(myworkdayjobs|myworkdaysite)\.com$/i.test(hostname(l)));
   if (workday) return { platform: "workday", url: workday };
   const site = links.find((l) => !isJobBoard(l));
-  return site ? { platform: "site", url: site } : null;
+  if (site) return { platform: "site", url: site };
+  const board = links[0];
+  return board ? { platform: "board", url: board } : null;
 }
 
 const hostname = (link: string) => {

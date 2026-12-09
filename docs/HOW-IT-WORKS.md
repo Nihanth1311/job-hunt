@@ -750,6 +750,23 @@ on a second one: one upload, no alert, 60 days filled, captcha left empty. Same 
 **Lesson:** "look again when the page changes" needs "and don't redo what's done", or the page's
 own reaction to you becomes the next trigger.
 
+### Autofill for jobs found on job boards (LinkedIn, Naukri, Shine…)
+**Problem:** a job known only by its LinkedIn (or Naukri, Shine…) link had no Autofill. You opened
+LinkedIn, pressed Apply, landed on the company's site, and filled it all by hand.
+**Change:** such jobs get Autofill too (a new kind, `board`). It opens the board's page and does
+nothing there: the boards' terms forbid automating them, so no button is pressed and nothing is
+filled, not even a cookie banner or LinkedIn's Easy Apply. Job Hunt shows "press Apply there
+yourself". The company site that Apply opens is filled and moved through as usual, in the new tab
+or the same one. If a new tab opened from the board isn't the form and you close it, the run goes
+back to the board's tab. The laptop helper follows the same rule. SimplyHired's India site and
+HireDoor joined the job-board list: they were being treated as company sites, so their Apply
+buttons got pressed.
+**Tested** with a stand-in board page served as `hiredoor.in`: nothing pressed on it (Apply clicked
+0 times, cookie banner untouched). Once Apply was pressed by hand, the company form in the new tab
+was filled through both pages and stopped at Submit.
+**Lesson:** "we may not automate that site" doesn't mean "no help with that job". It means the
+person does the one step on that site, and the help starts where the site ends.
+
 ### Autofill for Workday and every other company site
 **Problem:** most companies followed here (46 of 94) use Workday, and autofill only knew
 one-page forms, so in practice it couldn't apply to a single job in the feed.

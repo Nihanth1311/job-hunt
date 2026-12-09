@@ -287,6 +287,8 @@ const HOW: Record<AutofillPlatform, string> = {
   workday:
     "Opens the job on Workday and presses Apply. Workday needs an account for each company: you sign in (or create one) in the Chrome window, then it fills every page and stops at Review for you to submit.",
   site: `Opens the job on the ${PLATFORM_LABEL.site}. You press Apply and move through it; every form page is filled as soon as it appears. You submit at the end.`,
+  board:
+    "Opens the job on the job board (LinkedIn, Naukri…). Press Apply there yourself: job boards' rules forbid automating them, so nothing on the board is pressed or filled (LinkedIn's Easy Apply included). When it takes you to the company's site, every form page there is filled and moved through. You submit at the end.",
 };
 
 function statusLine(run: AutofillRunView): string {

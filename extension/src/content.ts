@@ -10,6 +10,7 @@
 // On your Job Hunt site it only notices you pressing Autofill, so the run starts at once.
 
 import { MULTI_PAGE, type AutofillReport, type RunStatus } from "@/shared/autofill";
+import { isJobBoard } from "@/shared/core/links";
 import { fillForm, refuseCookies } from "../../helper/fill";
 import { BLOCKED, CHECK_FRAME, HUMAN_CHECK, isForm, SUBMITTED_TEXT, SUBMITTED_URL, WORKDAY_HOST, type FormField, type PageState } from "../../helper/scan";
 import { deepQuery, domDriver } from "./dom-driver";
@@ -89,6 +90,16 @@ async function loadResume(): Promise<File> {
 async function step(): Promise<boolean> {
   if (!run) return false;
   const task = run.task;
+  // A job board (LinkedIn, Naukri, Shine…): their terms forbid automating them, so nothing here is
+  // pressed or filled, not even a cookie banner (nor LinkedIn's Easy Apply). You press Apply; the
+  // company's site it opens is filled as usual.
+  if (isJobBoard(location.href)) {
+    await say(
+      "waiting",
+      `On ${location.hostname.replace(/^www\./, "")}: press Apply there yourself (job boards' rules forbid autofill on them). The company's form is filled as soon as it opens.`,
+    );
+    return false;
+  }
   const d = domDriver(task.resume?.fileName ?? null, loadResume);
   await refuseCookies(d);
   const s = readState();
