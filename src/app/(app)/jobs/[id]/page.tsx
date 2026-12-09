@@ -150,6 +150,7 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
             <JobActions
               job={{ id: job.id, url: job.url, companyUrl: job.companyUrl, publisher: job.publisher, source: job.source, status: job.status, company: job.company, title: job.title }}
               className="mt-5 border-t border-line pt-5 max-sm:[&>*]:grow"
+              applied
               leading={
                 <JumpLink to="tailor" className={buttonClass("primary", "sm")}>
                   <Icon name="sparkles" className="size-3.5" />

@@ -13,18 +13,21 @@ type ActionJob = Pick<Job, "id" | "url" | "companyUrl" | "publisher" | "source" 
 
 /**
  * Apply links plus Save / Skip / Mark applied. Clicking an apply link asks
- * "Did you apply?" so the tracker stays up to date.
+ * "Did you apply?" so the tracker stays up to date. `applied` (the job's own page only, not the
+ * lists): an Applied button for any job not applied yet, one press to the tracker's Applied column.
  */
 export function JobActions({
   job,
   leading,
   trailing,
   className,
+  applied = false,
 }: {
   job: ActionJob;
   leading?: ReactNode;
   trailing?: ReactNode;
   className?: string;
+  applied?: boolean;
 }) {
   const [askApplied, setAskApplied] = useState(false);
   const [pending, start] = useTransition();
@@ -90,7 +93,19 @@ export function JobActions({
             Restore
           </Button>
         )}
-        {job.status === "saved" && !askApplied && (
+        {applied && job.status !== "applied" && (
+          <Button size="sm" disabled={pending} title="Put this job in the tracker's Applied column" onClick={() => run(() => markApplied(job.id))}>
+            <Icon name="check" className="size-3.5" />
+            Applied
+          </Button>
+        )}
+        {applied && job.status === "applied" && (
+          <span className="inline-flex items-center gap-1 text-sm font-medium text-good" title="In the tracker's Applied column">
+            <Icon name="check" className="size-3.5" />
+            Applied
+          </span>
+        )}
+        {!applied && job.status === "saved" && !askApplied && (
           <Button size="sm" disabled={pending} onClick={() => run(() => markApplied(job.id))}>
             Mark applied
           </Button>
