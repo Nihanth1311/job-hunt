@@ -321,6 +321,11 @@ export interface AutofillQuestion {
   agreement?: boolean;
   /** Something to do yourself in Chrome (attach a file, fill a work-history entry). */
   manual?: boolean;
+  /**
+   * The form's mark on the box (data-jh), so the extension can read what you type into it and
+   * remember it. Used on your laptop only; the site doesn't keep it.
+   */
+  field?: string;
 }
 
 export interface AutofillReport {
@@ -381,7 +386,8 @@ export function normQuestion(label: string, company = ""): string {
 export const SKIP = Symbol("skip");
 export type Answer = string | typeof SKIP | null;
 
-type Ctx = { contact: Contact; fields: AnswerFields };
+/** `text`: the question itself (normalised), for rules that compare it with your answers ("located in London?"). */
+type Ctx = { contact: Contact; fields: AnswerFields; text: string };
 type Rule = { re: RegExp; pick: (c: Ctx) => Answer; from: "profile" | "bank" };
 
 /** From About you. */
@@ -418,16 +424,60 @@ const CONTINUE = /(happy|wish|want|like|willing) to (continue|proceed) with (you
  * look like an ordinary "full name" box.
  */
 const AGREEMENT =
-  /\b(i agree|agree to|indicate your agreement|consent|acknowledge|certify|attest|i understand|terms (and|&) conditions|privacy (policy|notice)|declare that|confirm that|e ?signature|sign (here|below)|typ(e|ing) your (full |legal )?name)\b/;
+  /\b(i agree|agree to|do you agree|indicate your agreement|consent|acknowledge|certify|attest|i understand|terms (and|&) conditions|privacy (policy|notice)|declare that|confirm that|e ?signature|sign (here|below)|typ(e|ing) your (full |legal )?name|opt (in|out)|artificial intelligence|use of ai|ai (tools?|notetakers?|note takers?|assisted|powered|based|screening|interview|usage|use|policy|policies)|attestation|processing of (your )?personal (data|information)|data (protection|privacy) (notice|policy|consent)|review the (linked|attached) (document|policy)|i confirm|have read (and understood|the above|this))\b/;
 
 /** An agreement you sign by typing your name. */
 const SIGNATURE = /e ?signature|sign (here|below)|typ(e|ing) your (full |legal )?name|full name as (your )?signature/;
 
+/** "Aug 2022" → "August" or "2022" (forms ask for the month and the year in separate boxes). */
+function monthOrYear(value: string, part: "month" | "year"): string | null {
+  const at = Date.parse(/^\d{4}$/.test(value.trim()) ? `Jan ${value}` : value);
+  if (Number.isNaN(at)) return null;
+  const d = new Date(at);
+  return part === "year" ? String(d.getFullYear()) : d.toLocaleString("en-US", { month: "long" });
+}
+
+/** Where you are: your city, state and country, with the usual other names (Bengaluru = Bangalore). */
+function yourPlaces(c: Ctx): string[] {
+  const ALIAS: Record<string, string[]> = { bengaluru: ["bangalore"], bangalore: ["bengaluru"], gurugram: ["gurgaon"], gurgaon: ["gurugram"], mumbai: ["bombay"], chennai: ["madras"], kolkata: ["calcutta"], india: ["indian"] };
+  const own = [c.contact.city, answerOf(c.fields, "state") ?? "", c.contact.country, answerOf(c.fields, "nationality") ?? ""]
+    .flatMap((p) => p.split(/[,/]/))
+    .map((p) => simple(p))
+    .filter((p) => p.length > 1);
+  return [...new Set(own.flatMap((p) => [p, ...(ALIAS[p] ?? [])]))];
+}
+
+/** "Are you located in the US?" / "based out of Bangalore?": Yes when the place is yours, else No. */
+function locatedIn(c: Ctx): Answer {
+  const m = c.text.match(/\b(?:located|based|living|live|reside|residing)\b(?: out)?(?: of| in| within)? (?:the )?(.+)$/);
+  if (!m) return null;
+  const place = m[1].replace(/\b(currently|right now|at the moment|or equivalent|timezone|time zone|area|region)\b/g, " ").trim();
+  if (!place) return null;
+  const words = ` ${place} `;
+  return yourPlaces(c).some((p) => words.includes(` ${p} `)) ? "Yes" : "No";
+}
+
+/** "Are you a Singapore citizen?", "citizen or resident of any of: Cuba, Iran…": Yes only when it's your country. */
+function citizenOf(c: Ctx): Answer {
+  const words = ` ${c.text} `;
+  return yourPlaces(c).some((p) => words.includes(` ${p} `)) ? "Yes" : "No";
+}
+
+/** "Do you have 4+ years of … experience?": Yes when your years reach it, else No. */
+function enoughYears(c: Ctx): Answer {
+  const need = Number(c.text.match(/(\d+(?:\.\d+)?)\s*\+?\s*(?:or more )?years?/)?.[1]);
+  const have = Number((c.contact.yearsExperience || "").match(/\d+(\.\d+)?/)?.[0]);
+  if (Number.isNaN(need) || Number.isNaN(have)) return null;
+  return have >= need ? "Yes" : "No";
+}
+
 /** First match wins. Patterns run on normQuestion(label). */
 const RULES: Rule[] = [
   // Never filled: hidden traps for bots, and optional fields that are better left empty.
-  SKIPPED(/citizenship 2|second (citizenship|nationality)|additional (citizenship|nationality)|other (citizenship|nationality)|alternate phone|alternative phone|secondary phone|other phone|robots only|leave (this|it) (blank|empty)|preferred (first )?name|nickname|middle name|address line 2|\bsuffix\b|local (given|family|first|last) name|phone extension/),
+  SKIPPED(/citizenship 2|second (citizenship|nationality)|additional (citizenship|nationality)|other (citizenship|nationality)|alternate phone|alternative phone|secondary phone|other phone|robots only|leave (this|it) (blank|empty)|middle name|address line 2|\bsuffix\b|local (given|family|first|last) name|phone extension/),
   SKIPPED(/twitter|\bx com\b|instagram|facebook|tiktok/),
+  // The name to call you by: your first name.
+  P(/preferred (first )?name|name you.{0,30}prefer|nickname|what should we call you/, "firstName"),
   P(/\bfirst name|given name/, "firstName"),
   P(/\blast name|surname|family name/, "lastName"),
   P(/^(full |legal |your )?name$|^name (as|in) |full name|legal name|^your name\b/, "fullName"),
@@ -439,7 +489,7 @@ const RULES: Rule[] = [
   B(/^(state|province|region)\b|state or province/, "state"),
   P(/phone|mobile|contact number/, "phone"),
   P(/linkedin/, "linkedin"),
-  P(/github/, "github"),
+  P(/github|open source (projects?|contributions?|work)/, "github"),
   P(/portfolio|personal (website|site)|^website|other website|\bblog\b/, "portfolio"),
   // Diversity questions: your answers when you've given them, else the form's "decline" option.
   P(/hispanic|latin[oa]/, (c) => {
@@ -447,13 +497,25 @@ const RULES: Rule[] = [
     return !e ? SKIP : e === DECLINE ? DECLINE : /hispanic|latin/i.test(e) ? "Yes" : "No";
   }),
   // Race and ethnicity: your answer if you gave one; otherwise the question is left empty.
-  P(/\brace\b|ethnic/, (c) => answerOf(c.fields, "ethnicity") || SKIP),
+  // In India, "Asian" is "South Asian" where a form tells Asian regions apart (and plain "Asian" still fits).
+  P(/\brace\b|ethnic/, (c) => {
+    const e = answerOf(c.fields, "ethnicity");
+    if (!e) return SKIP;
+    return e === "Asian" && /india/i.test(c.contact.country || answerOf(c.fields, "nationality") || "") ? "South Asian" : e;
+  }),
   P(/lgbt|queer|sexual (or gender )?minorit|transgender|gender (non ?conforming|minority)/, (c) => {
     const own = answerOf(c.fields, "lgbtq");
     if (own) return own;
     return /heterosexual|straight/i.test(answerOf(c.fields, "orientation")) ? "No" : DECLINE;
   }),
   P(/sexual orientation|\borientation\b|sexuality/, (c) => answerOf(c.fields, "orientation") || DECLINE),
+  // Pronouns from your gender: He/Him, She/Her; otherwise the form's "prefer not to say".
+  P(/\bpronouns?\b/, (c) => {
+    const g = answerOf(c.fields, "gender") ?? "";
+    return /^male/i.test(g) ? "He/Him" : /^female/i.test(g) ? "She/Her" : DECLINE;
+  }),
+  // "I identify as a first-generation professional", "I identify as:": not asked in your Profile.
+  P(/^i identify as\b|first generation/, () => DECLINE),
   // Military service, any country's ("protected veteran", "ex-serviceman", "Indian Army").
   B(/\bveteran|\barmy\b|\bnavy\b|air force|armed forces|defen[cs]e (forces|services|personnel)|military|ex ?servicem[ae]n/, "armedForces"),
   // The usual yes/no questions, worded every way companies word them. Specific before general.
@@ -465,8 +527,8 @@ const RULES: Rule[] = [
   B(/adjustment|accommodation|accessib|disabilit.{0,30}support/, "needsAdjustment"),
   B(/regulator|regulatory body|disciplined|subject to (an )?investigation/, "regulatoryAction"),
   B(/dismissed|gross misconduct|terminated (for|due)|let go for/, "dismissed"),
-  P(/\b18\b.{0,20}(years|older|age)|legal (working )?age|age of majority/, (c) => adult(answerOf(c.fields, "dob"))),
-  B(/(previously|ever|before|formerly|in the past|prior).{0,40}(work|employ|consult|intern)|(work|employ|consult).{0,40}(before|previously|in the past)|former (employee|worker|intern)|ex employee|rehire/, "workedHereBefore"),
+  P(/\b18\b.{0,20}(years|older|age)|age of 18|over 18|legal (working )?age|age of majority/, (c) => adult(answerOf(c.fields, "dob"))),
+  B(/(been|ever been|were you) employed (by|at|with)|(previously|ever|before|formerly|in the past|prior).{0,40}(work|employ|consult|intern)|(work|employ|consult).{0,90}(before|previously|in the past)|former (employee|worker|intern)|ex employee|rehire/, "workedHereBefore"),
   B(/(previously|ever|already|before) (appl(y|ied)|interviewed)|(appl(y|ied)|interviewed) .{0,40}(before|previously|in the past|last \d+ months)/, "appliedBefore"),
   B(/relative|family member|related to (any|an?) |related by (blood|marriage)|close personal relationship|spouse|immediate family|know (anyone|someone) .{0,20}work/, "relativesHere"),
   B(/\bbond\b|service agreement|minimum (service|commitment) period|lock ?in period/, "bond"),
@@ -486,7 +548,7 @@ const RULES: Rule[] = [
   P(/currently (employed|working)|are you (currently )?employed/, (c) => (answerOf(c.fields, "currentCompany") ? "Yes" : "No")),
   // Workday's "Citizenship Status": the country first, then "Citizen (India)" inside it.
   // "Best describes your current visa status": no visa needed when you're authorised and need no sponsorship.
-  P(/(visa|immigration|residency|work authori[sz]ation) status|status .{0,20}\b(visa|immigration)\b/, (c) =>
+  P(/(best )?describes? your (current )?(visa|immigration|residency) status|^(your |current )*(visa|immigration|residency) status$/, (c) =>
     /^yes/i.test(answerOf(c.fields, "workAuthorization") ?? "") && !/^yes/i.test(answerOf(c.fields, "needsSponsorship") ?? "") ? "Citizen or otherwise authorized to work without visa" : null,
   ),
   // "SAP's language is English… your level?": Fluent, when English is one of your languages.
@@ -498,7 +560,17 @@ const RULES: Rule[] = [
     const country = c.contact.country && (!nat || simple(nat).startsWith(simple(c.contact.country).slice(0, 4))) ? c.contact.country : nat;
     return country ? `Citizen (${country})` : null;
   }),
+  // "List any countries of which you are a citizen" (export control): your country.
+  P(/countries of which you are a (citizen|national)|list (any |all )?(the )?countries .{0,60}citizen/, "country"),
+  P(/^are you an? [a-z]+ (citizen|permanent resident)\b|(citizens?|residents?) (or (permanent )?residents? )?of (any of )?(the following|[a-z]+)/, citizenOf),
   B(/nationality|citizenship/, "nationality"),
+  // Languages: the ones you speak; "fluent in French and English?": Yes only if you speak them all.
+  P(/fluent in ([a-z ]+)/, (c) => {
+    const asked = (c.text.match(/fluent in ([a-z ]+)/)?.[1] ?? "").split(/ and | or |,/).map((l) => l.trim()).filter(Boolean);
+    const mine = simple(answerOf(c.fields, "languages") ?? "");
+    return asked.length && asked.every((l) => mine.includes(l.split(" ")[0])) ? "Yes" : "No";
+  }),
+  B(/languages? (skills?|spoken|known|you speak)|which languages|languages? (do you|you can) speak/, "languages"),
   B(/\b10th\b|class (x|10)\b|\bssc\b|secondary school/, "tenth"),
   B(/\b12th\b|class (xii|12)\b|\bhsc\b|intermediate|higher secondary|pre university|\bpuc\b/, "twelfth"),
   B(/industry/, "industry"),
@@ -512,10 +584,10 @@ const RULES: Rule[] = [
   B(/weekends?/, "weekends"),
   B(/contract(ual)? (role|position|basis|job|employment|opportunit)|(temporary|fixed term) (role|position|contract)|open to contract|contract to hire|\bc2h\b/, "contractRole"),
   B(/laptop|own (device|computer|system)|internet (connection|connectivity)|broadband|wi ?fi\b|work from home set ?up/, "remoteSetup"),
-  B(/\b(comfortable|okay|ok|fine|happy|agree|acceptable|align)\b.{0,40}\b(salary|compensation|pay|ctc)\b|\b(salary|compensation|pay|ctc) (range|band|bracket)\b.{0,60}\b(acceptable|comfortable|ok with|okay with|fine with|work for you|align with)\b/, "salaryRangeOk"),
+  B(/\b(salary|compensation|pay)( range| band)?\b.{0,120}\baligns?\b.{0,30}\bexpectations?|\b(comfortable|okay|ok|fine|happy|agree|acceptable|align)\b.{0,40}\b(salary|compensation|pay|ctc)\b|\b(salary|compensation|pay|ctc) (range|band|bracket)\b.{0,60}\b(acceptable|comfortable|ok with|okay with|fine with|work for you|align with)\b/, "salaryRangeOk"),
   B(/how soon|join us|joining (time|date|period)|when can you join|available to (join|start) \(?in (days|weeks)|days to join|join(ing)? in (how many )?days/, "noticePeriod"),
   B(/sponsor/, "needsSponsorship"),
-  B(/authori[sz]ed to work|legally (eligible|authori[sz]ed|able)|entitled to work|right to work|work permit|eligible to work/, "workAuthorization"),
+  B(/^work authori[sz]ation$|authori[sz]ed to work|legally (eligible|authori[sz]ed|able)|entitled to work|right to work|work permit|eligible to work/, "workAuthorization"),
   B(/relocat/, "willingToRelocate"),
   B(/\btravel/, "travel"),
   B(/preferred (work |job )?locations?|location preference|which (cities|city|locations?) .{0,30}(prefer|work|open)/, "preferredLocations"),
@@ -523,19 +595,45 @@ const RULES: Rule[] = [
   B(/notice period/, "noticePeriod"),
   B(/(current|present).{0,20}(ctc|compensation|salary|pay|package)/, "currentCtc"),
   B(/(expected|desired|expectation).{0,20}(ctc|compensation|salary|pay|package)|salary (expectation|requirement)/, "expectedCtc"),
+  P(/^(do|does) you (have|possess) (at least |a minimum of |minimum |over |more than )?\d+(\.\d+)? ?\+? ?(or more )?years?/, enoughYears),
   P(/years of (professional |relevant |work |industry )?experience|how many years|(total|overall|relevant) (work )?experience|experience (in )?years/, "yearsExperience"),
+  // Greenhouse's education dates, month and year in separate boxes.
+  P(/^(start|end|graduation) (date )?(month|year)$/, (c) => {
+    const v = answerOf(c.fields, c.text.startsWith("start") ? "collegeStart" : "graduation");
+    return v ? monthOrYear(v, c.text.endsWith("month") ? "month" : "year") : null;
+  }),
   B(/start date|when can you (start|join)|earliest .*(start|join)|available to (start|join)|availability/, "earliestStart"),
-  B(/how did you (hear|find|learn)|^source$|where did you (hear|find)|referral source/, "howHeard"),
+  B(/how did you (first )?(hear|find|learn|come across|get to know|discover)|how you heard|^source$|where (did|have) you (first )?(hear|find|learn|come across|see|seen)|referral source|how did you get to know/, "howHeard"),
+  // Where you'd work from (payroll, tax): your first preferred city, and your country.
+  P(/(where|from where) do you (intend|plan|want) (to work|on working)|plan on working from|intend to work from/, (c) => {
+    const city = (answerOf(c.fields, "preferredLocations") ?? "").split(/[,;/]/)[0]?.trim() || c.contact.city;
+    return [city, c.contact.country].filter(Boolean).join(", ") || null;
+  }),
+  // "Are you comfortable working from Pune (Baner)?": Yes for your cities, else your relocation answer.
+  P(/(comfortable|okay|ok|happy|fine|willing|able|open) (with )?(working|to work|work) (from|in|at|out of) /, (c) => {
+    const place = ` ${c.text.replace(/^.*?\b(from|in|at|out of) /, "")} `;
+    const mine = [...yourPlaces(c), ...(answerOf(c.fields, "preferredLocations") ?? "").split(/[,;/]/).map((p) => simple(p)).filter(Boolean)];
+    if (mine.some((p) => place.includes(` ${p} `))) return "Yes";
+    return answerOf(c.fields, "willingToRelocate") || null;
+  }),
+  // How to reach you: email.
+  P(/how (should|would you like|do you prefer) (we|us)( to)? (communicate|contact|reach)|preferred (method|mode|way) of (communication|contact)/, () => "Email"),
+  // Marketing and updates you didn't ask for: no.
+  P(/stay up to date|newsletter|marketing (emails?|communications?|messages?)|receiv(e|ing) (sms|text messages?|whatsapp|updates|marketing|job alerts)|job alerts/, () => "No"),
+  P(/individual contributor/, () => "Yes"),
   B(/current or (previous|most recent) employer|current (company|employer|organi[sz]ation)|(most recent|last) (company|employer)|^company( name)?$|^employer$/, "currentCompany"),
   B(/current or (previous|most recent) (job )?title|current (job )?(title|role|designation)|^title$/, "currentTitle"),
   B(/school|university|college|institution/, "college"),
   B(/\bc?gpa\b|grade point|percentage/, "cgpa"),
-  B(/discipline|major|field of study|speciali[sz]ation|branch/, "discipline"),
+  // "major" as in your subject, not "limits a major life activity" (a disability question).
+  B(/discipline|(^|your |college |university |primary )major\b(?! life)|major (subject|field|area)|field of study|speciali[sz]ation|branch/, "discipline"),
   B(/degree|qualification/, "degree"),
   B(/graduat/, "graduation"),
+  // "Are you located in the US?", "based out of Bangalore?", "in a EU timezone?": compared with where you are.
+  P(/^(are|do) you (currently )?(located|based|living|live|reside|residing) (in|out of|within)\b/, locatedIn),
   P(/country/, "country"),
   P(/\bcity\b|location|where are you (currently )?(located|based)|where do you (currently )?(live|reside)/, "city"),
-  B(/gender|\bpronouns?\b/, "gender"),
+  B(/gender|^sex$|\bsex\b/, "gender"),
   B(/disabilit|\bpwb?d\b|differently abled|handicap/, "disability"),
 ];
 
@@ -582,7 +680,7 @@ export function decide(
   for (const text of [...asks, n]) {
     for (const rule of RULES) {
       if (!rule.re.test(text)) continue;
-      const v = rule.pick({ contact: ctx.contact, fields: ctx.bank.fields });
+      const v = rule.pick({ contact: ctx.contact, fields: ctx.bank.fields, text });
       if (v === SKIP) return { value: null, skip: true };
       return v === null ? { value: null } : { value: v, from: rule.from };
     }
@@ -660,8 +758,8 @@ export function pickOption(answer: string, options: string[]): string | null {
   const no = /^(no|n|false)\b/.test(a);
   if (yes || no) {
     // "No" is also "I do not require…", "None", "Not applicable"; "Yes" is also "I do", "I am".
-    const NO_WORDS = /^(no|none|not|never|n a|i (do|am|have|would|will|shall|does) not|i (don|won|wouldn|haven) t|i m not|i have no|i (have |ve )?never|i neither|do not|does not|will not)\b/;
-    const YES_WORDS = /^(yes|i (do|am|have|require|would|will|need|agree|accept|consent|acknowledge|understand|certify|confirm)|i m|agree|accept|acknowledged?|confirm(ed)?)\b/;
+    const NO_WORDS = /^(no|none|not|never|n a|i (do|am|have|would|will|shall|does) not|i (don|won|wouldn|haven) t|i m not|i have no|i (have |ve )?never|i neither|do not|does not|will not|(i )?opt out|decline|disagree)\b/;
+    const YES_WORDS = /^(yes|i (do|am|have|require|would|will|need|agree|accept|consent|acknowledge|understand|certify|confirm)|i m|agree|accept|acknowledged?|confirm(ed)?|(i )?opt in|consent|allow)\b/;
     const matches = opts.filter((o) => (yes ? YES_WORDS.test(simple(o)) && !NO_WORDS.test(simple(o)) : NO_WORDS.test(simple(o))));
     // Several kinds of yes ("Yes - I am a citizen", "Yes - I have a visa"): a citizen's answer first.
     return matches.find((o) => /citizen/i.test(o)) ?? matches[0] ?? null;
@@ -693,7 +791,10 @@ export function pickOption(answer: string, options: string[]): string | null {
   const own = distinctive(a);
   if (!own) return null;
   const scored = opts.map((o) => ({ o, s: similarity(own, distinctive(simple(o))) })).sort((x, y) => y.s - x.s);
-  return scored[0].s >= 0.75 ? scored[0].o : null;
+  if (scored[0].s >= 0.75) return scored[0].o;
+  // A more specific answer than the form's choices ("South Asian" when it offers "Asian (Not Hispanic)"): try its last words.
+  const words = a.split(" ");
+  return words.length > 1 && words.length <= 4 ? pickOption(words.slice(1).join(" "), opts) : null;
 }
 
 /**
@@ -730,6 +831,9 @@ const SAME_THING = [
   /careers? (web ?)?(site|page|portal)|company (web ?)?site|corporate (web ?)?site|employer (web ?)?site|\bwebsite\b|job site/i,
   /job (board|portal|site)|online job/i,
   // Recruiting from colleges, not a college's name: "Test University" is not "Aalborg University".
+  // Gender in other words: Male = Man, Female = Woman.
+  /^(male|man|men)$|^(he him)|\b(male|man)\b(?! ?\w*woman)/i,
+  /^(female|woman|women)$|^(she her)|\b(female|woman)\b/i,
   /\bcampus\b|^(university|college)$|\b(university|college)\b.{0,20}\b(recruit|hiring|career|fair|event|placement|drive)/i,
   /\bb\.?\s?(tech|e|sc|com|ca|ba)\b|bachelor|undergraduate|graduate degree/i,
   /\bm\.?\s?(tech|e|sc|ca|ba|s)\b|master|post ?graduate|\bmba\b/i,

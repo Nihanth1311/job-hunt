@@ -14,6 +14,7 @@ import {
   applyUrlFor,
   type AutofillPlatform,
   contactFromProfile,
+  isCompanySpecific,
   normQuestion,
   type AutofillReport,
   type AutofillRunView,
@@ -299,6 +300,34 @@ export async function answerRun(
   const updated = await updateRun(runId, { status: "answered", answers: forRun, message: given.length ? "Filling in your answers…" : "Looking at the form again…" });
   wake(userId);
   return view(updated);
+}
+
+/**
+ * Answers you typed on the form yourself (the extension reads them from the boxes autofill left
+ * for you), kept as remembered answers so the next form asking the same is filled. Not kept: ones
+ * about this company only ("Why do you want to work at …?"), long texts, and anything too short
+ * to be a question. Returns how many were kept, or null for a run that isn't yours.
+ */
+export async function learnFromForm(userId: string, runId: string, answers: { label: string; value: string }[]): Promise<number | null> {
+  const run = await ownRun(userId, runId);
+  if (!run) return null;
+  const db = await getDb();
+  const [job] = await db.select({ company: schema.jobs.company }).from(schema.jobs).where(eq(schema.jobs.id, run.jobId));
+  const company = job?.company ?? "";
+  const keep = answers
+    .map((a) => ({ label: a.label.trim().slice(0, 500), value: a.value.trim() }))
+    .filter((a) => a.label.length >= 3 && a.value && a.value.length <= 300 && !isCompanySpecific(a.label, company) && !/\(unlabelled question\)/.test(a.label));
+  if (!keep.length) return 0;
+  const bank = await getAnswerBank(userId);
+  bank.labels ??= {};
+  for (const a of keep) {
+    const q = normQuestion(a.label, company);
+    if (!q) continue;
+    bank.learned[q] = a.value;
+    bank.labels[q] = company ? a.label.split(company).join("[company]") : a.label;
+  }
+  await saveAnswerBank(userId, bank);
+  return keep.length;
 }
 
 /** "Cancel" on the job page: only for a run that's still going. */

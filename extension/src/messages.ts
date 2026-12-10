@@ -43,7 +43,8 @@ export type ToBackground =
   | { type: "unlink" }
   | { type: "settings" }
   | { type: "autoNext"; on: boolean }
-  | { type: "fillTab"; tabId: number };
+  | { type: "fillTab"; tabId: number }
+  | { type: "learn"; runId: string; answers: { label: string; value: string }[] };
 
 export interface Hello {
   run: RunState | null;

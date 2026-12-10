@@ -12,7 +12,7 @@
 import { MULTI_PAGE, type AutofillReport, type RunStatus } from "@/shared/autofill";
 import { isJobBoard } from "@/shared/core/links";
 import { fillForm, refuseCookies } from "../../helper/fill";
-import { BLOCKED, CHECK_FRAME, HUMAN_CHECK, isForm, SUBMITTED_TEXT, SUBMITTED_URL, WORKDAY_HOST, type FormField, type PageState } from "../../helper/scan";
+import { BLOCKED, CHECK_FRAME, CLOSED, HUMAN_CHECK, isForm, SUBMITTED_TEXT, SUBMITTED_URL, WORKDAY_HOST, type FormField, type PageState } from "../../helper/scan";
 import { deepQuery, domDriver } from "./dom-driver";
 import type { Hello, ReportAnswer, RunState, ToBackground, ToTab } from "./messages";
 import * as pages from "./page-scripts.gen";
@@ -33,6 +33,39 @@ let run: RunState | null = null;
  * is filled only where it's new: nothing is typed or attached twice.
  */
 const pageMemo = new Map<string, { handled: Set<string>; resume: boolean }>();
+
+/**
+ * The questions autofill left for you, by the form's mark on their box. When you've answered one
+ * (read as you press a button on the form, leave the page, or every few seconds), the answer goes
+ * to Job Hunt's remembered answers, so the next form asking the same is filled for you.
+ * Agreements, files, passwords and captchas are never in here.
+ */
+const asked = new Map<string, { label: string; kind: string }>();
+
+/** What each box held at the last regular look: an answer is kept once it stopped changing. */
+const lastSeen = new Map<string, string>();
+
+/** `settled`: from the regular look, so only answers unchanged since the last one (not half-typed). */
+function learn(settled = false) {
+  if (!run || !asked.size) return;
+  const now = new Map(readFields().map((f) => [f.id, f]));
+  const answers: { label: string; value: string }[] = [];
+  for (const [id, q] of asked) {
+    const f = now.get(id);
+    if (!f) continue;
+    let value = (f.value ?? "").trim();
+    if (f.kind === "checkbox" && !f.options) value = value === "checked" ? "Yes" : "";
+    if (!value) continue;
+    if (settled && lastSeen.get(id) !== value) {
+      lastSeen.set(id, value);
+      continue;
+    }
+    answers.push({ label: q.label, value });
+    asked.delete(id);
+    lastSeen.delete(id);
+  }
+  if (answers.length) void send({ type: "learn", runId: run.runId, answers }).catch(() => {});
+}
 let autoNext = true;
 let busy = false;
 let sig = "";
@@ -49,7 +82,8 @@ function countControls(root: Document | ShadowRoot = document): number {
 /** A light look at the page (no labels read), to notice it changed: a new step, page or set of questions. */
 const quickSig = () => {
   const s = readState();
-  return [s.gate ? "gate" : "", s.step || s.heading, s.url, countControls()].join("::");
+  const dialog = document.querySelector("[role=dialog], [aria-modal=true], dialog[open]") ? "dialog" : "";
+  return [s.gate ? "gate" : "", s.step || s.heading, s.url, countControls(), dialog].join("::");
 };
 
 /** What the page shows now; a different signature means it changed (you signed in, or moved on). */
@@ -110,6 +144,12 @@ async function step(): Promise<boolean> {
     return false;
   }
   if (fields.length <= 1) {
+    // A job that has closed ("no longer accepting applications"): say so instead of waiting.
+    if (CLOSED.test(`${s.heading} ${document.title} ${bodyText().slice(0, 2500)}`)) {
+      await say("error", "This job has closed: the page says it's no longer open for applications.");
+      run = null;
+      return false;
+    }
     const frames = [...document.querySelectorAll("iframe")].map((f) => f.src).join(" ");
     if (HUMAN_CHECK.test(`${s.heading} ${document.title} ${bodyText().slice(0, 1500)}`) || CHECK_FRAME.test(frames)) {
       await say("waiting", "The site wants you to prove you're not a robot (a slider or a picture check). Do it on the page; autofill never does these, and carries on once the form shows.");
@@ -132,7 +172,10 @@ async function step(): Promise<boolean> {
         save();
         await d.click("[data-jh-start]").catch(() => d.innerClick("[data-jh-start]").catch(() => {}));
         await say("waiting", `Pressed “${start}”. The form is filled as soon as it shows.`);
-        return false;
+        // Look again at once: what opens may change nothing a quick look sees (Workday's "Start Your
+        // Application" window, with Apply Manually in it, on the same page and address).
+        await sleep(800);
+        return true;
       }
     }
     const next = pages.next() as { kind: string; text: string };
@@ -153,6 +196,8 @@ async function step(): Promise<boolean> {
   pageMemo.set(key, memo);
   const result = await fillForm(d, task, { multipage, resumeDone: run.resumeDone, firstVisit, workday, handled: memo.handled, resumeHere: memo.resume });
   if (result.uploaded) memo.resume = true;
+  for (const q of result.report.questions ?? [])
+    if (q.field && !q.manual && !q.agreement && q.kind !== "file" && !/^\(unlabelled/.test(q.label)) asked.set(q.field, { label: q.label, kind: q.kind });
   if (!run) return false;
   if (result.uploaded) {
     run.resumeDone = true;
@@ -264,6 +309,13 @@ function loop() {
   if (looping) return;
   looping = true;
   setInterval(() => void tick(), 600);
+  // Your answers to the questions left for you: read them before the page moves on.
+  document.addEventListener("click", (e) => {
+    const t = e.target as Element | null;
+    if (t?.closest?.("button, [role=button], input[type=submit], a")) learn();
+  }, true);
+  window.addEventListener("pagehide", () => learn());
+  setInterval(() => learn(true), 4000);
   let soon: ReturnType<typeof setTimeout> | undefined;
   new MutationObserver(() => {
     clearTimeout(soon);

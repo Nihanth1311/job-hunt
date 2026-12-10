@@ -12,7 +12,7 @@ import type { AutofillQuestion, AutofillReport, HelperTask, RunStatus } from "..
 import { isJobBoard } from "../src/shared/core/links";
 import { fillForm, refuseCookies } from "./fill";
 import { pwDriver } from "./pw-driver";
-import { ADDS_JS, BLOCKED, CHECK_FRAME, HUMAN_CHECK, isForm, NEXT_JS, SCAN_JS, START_JS, STATE_JS, WORKDAY_HOST, type FormField, type PageState } from "./scan";
+import { ADDS_JS, BLOCKED, CHECK_FRAME, CLOSED, HUMAN_CHECK, isForm, NEXT_JS, SCAN_JS, START_JS, STATE_JS, WORKDAY_HOST, type FormField, type PageState } from "./scan";
 
 /** Safety stops: never work through more pages, or press more "Apply"-type start buttons, than this in one go. */
 const MAX_PAGES = 15;
@@ -109,6 +109,9 @@ export async function advance(flow: Flow): Promise<Outcome> {
 
     // Some careers sites refuse a browser that a program controls and show a block page instead
     // of the job. Say so, with what to do, rather than waiting for a form that will never come.
+    if (fields.length <= 1 && CLOSED.test(`${s.heading} ${await page.title().catch(() => "")} ${((await page.evaluate("document.body ? document.body.innerText.slice(0, 2500) : ''").catch(() => "")) as string)}`)) {
+      return out("error", "This job has closed: the page says it's no longer open for applications.");
+    }
     if (fields.length <= 1) {
       const words = `${s.heading} ${await page.title().catch(() => "")} ${((await page.evaluate("document.body ? document.body.innerText.slice(0, 1500) : ''").catch(() => "")) as string)}`;
       const frames = page.frames().map((f) => f.url()).join(" ");

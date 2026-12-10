@@ -430,9 +430,9 @@ export const options = ((id) => {
 });
 export const cookies = () => (() => {
   const vis = (e) => !!(e && (e.offsetWidth || e.offsetHeight || e.getClientRects().length));
-  const name = (e) => ((e.innerText || e.value || e.getAttribute("aria-label") || "") + "").replace(/\s+/g, " ").trim();
+  const name = (e) => ((e.innerText || e.value || e.getAttribute("aria-label") || "") + "").replace(/\s+/g, " ").replace(/[\s»›→>]+$/, "").trim();
   const REFUSE =
-    /^(reject|decline|deny|refuse|disagree)( to)?( all| optional| non-essential| additional| non-necessary)?( cookies)?$|^((use|allow|accept|continue with) )?(only )?(strictly )?(necessary|essential|required)( cookies)?( only)?$/i;
+    /^(reject|decline|deny|refuse|disagree)( to)?( all| optional| non-essential| additional| non-necessary)?( cookies)?$|^((use|allow|accept|continue with) )?(only )?(strictly )?(necessary|essential|required)( cookies)?( only)?$|^continue without (agreeing|accepting)$/i;
   document.querySelectorAll("[data-jh-cookies]").forEach((e) => e.removeAttribute("data-jh-cookies"));
   const b = [...document.querySelectorAll("button, a, [role=button], input[type=button]")].find((e) => vis(e) && REFUSE.test(name(e)));
   if (!b) return "";
@@ -456,13 +456,19 @@ export const state = () => (() => {
     (e) => vis(e) && !/^(hidden|password|submit|button|image|reset|checkbox|radio|file|search)$/i.test(e.type || "") && e.autocomplete !== "one-time-code" && !e.closest("header, nav, footer"),
   ).length;
   const code = inputs <= 7 && /verification code|enter the code|one[- ]time (pass|code)|verify your (account|email)/i.test(body);
+  // Email first, password on the next screen (Amazon, Qualcomm, Michael Page): one or two boxes,
+  // one of them for your email, and sign-in words on the page.
+  const emailFirst =
+    fillable <= 2 &&
+    [...document.querySelectorAll("input")].some((e) => vis(e) && (e.type === "email" || /e-?mail|user ?name|login/i.test(e.name + " " + e.id + " " + e.autocomplete + " " + e.placeholder))) &&
+    /\b(sign in|log in|login|sign-in|create (an |your )?account)\b/i.test(body);
   const errors = [...document.querySelectorAll("[data-automation-id=errorBanner], [data-automation-id=errorMessage], [data-automation-id^=inputAlert], [role=alert]")]
     .filter(vis)
     .map(txt)
     .filter((s) => s && !/success|uploaded|saved/i.test(s))
     .slice(0, 8);
   return {
-    gate: (password && fillable <= 4) || code,
+    gate: (password && fillable <= 4) || code || emailFirst,
     step: txt(active).replace(/^current step \d+ of \d+\s*/i, ""),
     index: active ? steps.indexOf(active.closest("li") || active) : -1,
     heading: txt(heading).slice(0, 80),
@@ -505,7 +511,8 @@ export const next = () => (() => {
 })();
 export const start = ((hasResume) => {
   const vis = (e) => !!(e && (e.offsetWidth || e.offsetHeight || e.getClientRects().length));
-  const name = (e) => ((e.innerText || e.getAttribute("aria-label") || "") + "").replace(/\s+/g, " ").trim();
+  // Words only: "Apply now »" and "Apply →" are "Apply now" and "Apply".
+  const name = (e) => ((e.innerText || e.getAttribute("aria-label") || "") + "").replace(/\s+/g, " ").replace(/[\s»›→>]+$/, "").trim();
   document.querySelectorAll("[data-jh-start]").forEach((e) => e.removeAttribute("data-jh-start"));
   const all = [...document.querySelectorAll("a, button, [role=button]")].filter((e) => vis(e) && !e.closest("header, nav, footer"));
   const byId = (id) => all.find((e) => e.getAttribute("data-automation-id") === id);

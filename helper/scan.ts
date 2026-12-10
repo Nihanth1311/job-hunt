@@ -479,9 +479,9 @@ export const OPTIONS_JS = String.raw`((id) => {
  */
 export const COOKIES_JS = String.raw`(() => {
   const vis = (e) => !!(e && (e.offsetWidth || e.offsetHeight || e.getClientRects().length));
-  const name = (e) => ((e.innerText || e.value || e.getAttribute("aria-label") || "") + "").replace(/\s+/g, " ").trim();
+  const name = (e) => ((e.innerText || e.value || e.getAttribute("aria-label") || "") + "").replace(/\s+/g, " ").replace(/[\s»›→>]+$/, "").trim();
   const REFUSE =
-    /^(reject|decline|deny|refuse|disagree)( to)?( all| optional| non-essential| additional| non-necessary)?( cookies)?$|^((use|allow|accept|continue with) )?(only )?(strictly )?(necessary|essential|required)( cookies)?( only)?$/i;
+    /^(reject|decline|deny|refuse|disagree)( to)?( all| optional| non-essential| additional| non-necessary)?( cookies)?$|^((use|allow|accept|continue with) )?(only )?(strictly )?(necessary|essential|required)( cookies)?( only)?$|^continue without (agreeing|accepting)$/i;
   document.querySelectorAll("[data-jh-cookies]").forEach((e) => e.removeAttribute("data-jh-cookies"));
   const b = [...document.querySelectorAll("button, a, [role=button], input[type=button]")].find((e) => vis(e) && REFUSE.test(name(e)));
   if (!b) return "";
@@ -497,8 +497,18 @@ export const HUMAN_CHECK = /verification required|unusual activity|slide (right|
 export const CHECK_FRAME = /captcha-delivery\.com|datadome|hcaptcha\.com|google\.com\/recaptcha|recaptcha\.net|challenges\.cloudflare\.com|arkoselabs|funcaptcha|geetest/i;
 export const WORKDAY_HOST = /^https:\/\/[^/]*\.(myworkdayjobs|myworkdaysite|workday)\.com\//i;
 
+/** A job that has closed, in the words careers sites use. */
+export const CLOSED =
+  /no longer (accepting applications|available|open|active|accepting)|(job|position|posting|vacancy|requisition|role) (is|has been) (closed|filled|removed|expired|no longer)|(is )?not available any ?more|job you are trying to apply for is not available|this job has expired|position has been filled|job (posting )?(is )?(closed|expired)\b|page you are looking for (doesn.?t|does not) exist/i;
+
+/** Boxes on a careers page that aren't an application: job search, filters, alerts. */
+const NOT_APPLICATION = /search|keyword|filter|sort by|job alerts?|alert|subscribe|newsletter|radius|distance/i;
+
 /** A page worth filling: the application itself, not a job description with a search box. */
-export const isForm = (fields: FormField[]) => fields.some((f) => f.kind === "file") || fields.filter((f) => f.kind !== "file").length >= 3;
+export const isForm = (fields: FormField[]) => {
+  const real = fields.filter((f) => !NOT_APPLICATION.test(f.label));
+  return real.some((f) => f.kind === "file") || real.filter((f) => f.kind !== "file").length >= 3;
+};
 
 /** Words on the page once an application has gone through. */
 export const SUBMITTED_TEXT =
@@ -542,13 +552,19 @@ export const STATE_JS = String.raw`(() => {
     (e) => vis(e) && !/^(hidden|password|submit|button|image|reset|checkbox|radio|file|search)$/i.test(e.type || "") && e.autocomplete !== "one-time-code" && !e.closest("header, nav, footer"),
   ).length;
   const code = inputs <= 7 && /verification code|enter the code|one[- ]time (pass|code)|verify your (account|email)/i.test(body);
+  // Email first, password on the next screen (Amazon, Qualcomm, Michael Page): one or two boxes,
+  // one of them for your email, and sign-in words on the page.
+  const emailFirst =
+    fillable <= 2 &&
+    [...document.querySelectorAll("input")].some((e) => vis(e) && (e.type === "email" || /e-?mail|user ?name|login/i.test(e.name + " " + e.id + " " + e.autocomplete + " " + e.placeholder))) &&
+    /\b(sign in|log in|login|sign-in|create (an |your )?account)\b/i.test(body);
   const errors = [...document.querySelectorAll("[data-automation-id=errorBanner], [data-automation-id=errorMessage], [data-automation-id^=inputAlert], [role=alert]")]
     .filter(vis)
     .map(txt)
     .filter((s) => s && !/success|uploaded|saved/i.test(s))
     .slice(0, 8);
   return {
-    gate: (password && fillable <= 4) || code,
+    gate: (password && fillable <= 4) || code || emailFirst,
     step: txt(active).replace(/^current step \d+ of \d+\s*/i, ""),
     index: active ? steps.indexOf(active.closest("li") || active) : -1,
     heading: txt(heading).slice(0, 80),
@@ -680,7 +696,8 @@ export const SR_JS = String.raw`(() => {
  */
 export const START_JS = String.raw`((hasResume) => {
   const vis = (e) => !!(e && (e.offsetWidth || e.offsetHeight || e.getClientRects().length));
-  const name = (e) => ((e.innerText || e.getAttribute("aria-label") || "") + "").replace(/\s+/g, " ").trim();
+  // Words only: "Apply now »" and "Apply →" are "Apply now" and "Apply".
+  const name = (e) => ((e.innerText || e.getAttribute("aria-label") || "") + "").replace(/\s+/g, " ").replace(/[\s»›→>]+$/, "").trim();
   document.querySelectorAll("[data-jh-start]").forEach((e) => e.removeAttribute("data-jh-start"));
   const all = [...document.querySelectorAll("a, button, [role=button]")].filter((e) => vis(e) && !e.closest("header, nav, footer"));
   const byId = (id) => all.find((e) => e.getAttribute("data-automation-id") === id);

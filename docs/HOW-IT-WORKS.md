@@ -1092,3 +1092,72 @@ the owner's rather than being lost.
 **Problem:** Adzuna said "posted 24 h ago" for jobs open 30+ days. **Fix:** read companies'
 own careers sites for honest dates. **Lesson:** know your data's *source of truth*, and check
 the dates.
+
+### Autofill that learns, and a review over 45 real forms
+**Problem:** on Deutsche Bank's Workday form you had to answer gender, an AI-tools consent and
+more yourself, and that keeps happening. Two reasons:
+- **The rules had gaps, and one was a bug.** The "current visa status" rule (added for SAP)
+  also caught every "Will you require sponsorship for employment visa status?" and answered
+  nothing.
+- **Answers you typed on a form were never kept.** Autofill only remembered answers given on the
+  job page with "Remember" ticked. Anything you typed straight into the company's form was asked
+  again on the next one.
+**Change:**
+- **Learning.** The extension notes which boxes it left for you on each page. When you've
+  answered one (read when you press a button on the form, leave the page, or once an answer has
+  stayed the same for 4 s), it sends the answer to `/api/helper/runs/<id>/learn`. Job Hunt adds it
+  to your remembered answers (Profile → Application answers), where you can edit or delete it.
+  Not kept: agreements, files, passwords, captchas, answers about one company only ("Why X?"),
+  and long texts.
+- **A review over real forms.** 46 public application forms (30 Greenhouse, 6 Lever, 10 Ashby),
+  read with your Profile's answers, without typing anything. Every question was sorted into
+  answered, answered-but-no-matching-choice, no answer, consent, or left empty. The causes found
+  were fixed as patterns, not one question at a time:
+  - **Consent:** AI-use and AI-notetaker questions, "attestation", "processing of personal data",
+    "I confirm I have read", "review the linked document". Opt in / opt out count as yes and no.
+  - **Wording:** "employed by X in the past", "how did you first learn about", "aligns with your
+    expectations" (salary), "Work Authorization", "Sex", "over the age of 18".
+  - **Your name:** preferred first name gets your first name (it was left empty, often required).
+  - **Pronouns:** from your gender (He/Him), instead of "Male".
+  - **Location:** "located in / based out of X?" is compared with your city, state and country.
+    "Where will you work from?" gets your first preferred city and country.
+  - **Citizenship:** "Are you a Singapore citizen?", "citizen of any of: Cuba, Iran…" are Yes only
+    for your country. "List the countries you're a citizen of" gets India.
+  - **Experience:** "Do you have 4+ years of …?" is compared with your years (an honest No).
+  - **Education:** Greenhouse's month and year boxes get your college start and graduation.
+  - **Languages and messages:** language questions get your languages; "fluent in French and
+    English?" is Yes only if you speak them all. Newsletters, marketing, SMS and WhatsApp
+    messages get No. Open-source links get your GitHub.
+  - **Choices:** Male = Man, Female = Woman. In India, Asian is South Asian where a form tells
+    Asian regions apart.
+  - **Clash:** "limits a major life activity" (a disability question) no longer gets your major.
+**Measured** on the same 45 forms: 82% → 92% of 815 questions answered, and the required
+questions left for you went from 75 to 25. All 25 need a person: essays, sales or manager
+experience for other kinds of roles, US-state questions, export-control rules.
+**Lesson:** the cure for "it keeps asking" is to learn from the person, not to guess more. Rules
+cover what's common; what you answer once should never be asked again.
+
+### Workday's "Start Your Application" window, closed jobs, and other sites from the feed
+**Found** by following the extension's steps on the company sites behind the feed's jobs, and on
+BlackRock's Workday job in your own Chrome:
+- **Workday stalled after Apply.** Apply opens a "Start Your Application" window (Autofill with
+  Resume / Apply Manually / Use My Last Application) on the same page. The address, heading and
+  box count don't change, so the page script's quick look saw no change and never pressed the next
+  button. Now it looks again right after pressing any Apply-type button, and an open dialog counts
+  as a change. A stand-in Workday page goes Apply → window → My Information (gender from a list) →
+  Save and Continue → Review, without Submit.
+- **Many feed jobs had closed** (Qualcomm "No longer accepting applications", Oracle/JPMorgan "This
+  job is no longer available", Roche, Citi, Mastercard). The extension and the helper now say
+  "This job has closed" instead of waiting.
+- **Email-first sign-ins** (Amazon, Michael Page: an email box and Continue) count as sign-in, so
+  they're handed to you.
+- **"Apply now »"** (Hero MotoCorp): trailing arrows are ignored. **"Continue without agreeing"**
+  (orange.jobs) refuses cookies.
+- **A careers search page** (NIIT's keyword search and job-alert boxes) no longer counts as an
+  application form.
+- **New answers:** "comfortable working from Pune (Baner)?" is compared with your cities, else your
+  relocation answer. A required list with a single choice (the job's own city) gets it.
+- **More job boards** (ZipRecruiter India, Jobluu, iitjobs and others) are treated as boards.
+**Limits of testing:** the headless test browser is turned away by Workday's and several sites' bot
+protection, and that isn't the case in your own Chrome. Those flows were checked on stand-in pages
+and, for BlackRock's window, by hand in your Chrome.

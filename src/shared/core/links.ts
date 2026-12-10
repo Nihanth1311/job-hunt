@@ -28,7 +28,7 @@ export function sourceLabel(job: { source: string; company: string; publisher?: 
 
 // Job boards and aggregators: they repost jobs, so they're never "the company site".
 const JOB_BOARDS =
-  /(^|\.)(linkedin\.com|naukri\.com|indeed\.(com|co\.in)|glassdoor\.(com|co\.in)|foundit\.in|monsterindia\.com|shine\.com|timesjobs\.com|instahyre\.com|cutshort\.io|wellfound\.com|angel\.co|iimjobs\.com|hirist\.(com|tech)|adzuna\.(in|com)|apna\.co|ziprecruiter\.com|simplyhired\.(com|co\.in)|hiredoor\.in|talent\.com|jooble\.org|jobgether\.com|bebee\.com|careerjet\.(co\.in|com)|freshersworld\.com|internshala\.com|jobrapido\.com|whatjobs\.com|learn4good\.com|recruit\.net|workindia\.in|quikr\.com|expertini\.com|google\.com|jobsora\.com|trabajo\.org|jobleads\.com|ladders\.com|dice\.com|builtin\.com|themuse\.com|snaphunt\.com|weekday\.works|uplers\.com|turing\.com)$/i;
+  /(^|\.)(linkedin\.com|naukri\.com|indeed\.(com|co\.in)|glassdoor\.(com|co\.in)|foundit\.in|monsterindia\.com|shine\.com|timesjobs\.com|instahyre\.com|cutshort\.io|wellfound\.com|angel\.co|iimjobs\.com|hirist\.(com|tech)|adzuna\.(in|com)|apna\.co|ziprecruiter\.com|simplyhired\.(com|co\.in)|hiredoor\.in|ziprecruiter\.in|jobluu\.com|iitjobs\.com|wantjob\.in|careerscan\.in|reachbox\.in|talynce\.com|referralworldcareers\.com|talent\.com|jooble\.org|jobgether\.com|bebee\.com|careerjet\.(co\.in|com)|freshersworld\.com|internshala\.com|jobrapido\.com|whatjobs\.com|learn4good\.com|recruit\.net|workindia\.in|quikr\.com|expertini\.com|google\.com|jobsora\.com|trabajo\.org|jobleads\.com|ladders\.com|dice\.com|builtin\.com|themuse\.com|snaphunt\.com|weekday\.works|uplers\.com|turing\.com)$/i;
 
 // Hiring systems companies run their own careers pages on.
 const COMPANY_ATS =

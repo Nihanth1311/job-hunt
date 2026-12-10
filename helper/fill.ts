@@ -157,13 +157,13 @@ async function fillField(
   const label = f.label || "(unlabelled question)";
   // A captcha is for a person to type: never filled, always yours.
   if (/captcha|security code|characters (shown|you see)|code (shown|in the image)/i.test(`${label} ${f.context ?? ""}`)) {
-    if (!f.value) questions.push({ label: `${label} (type it yourself)`, kind: f.kind, required: true, manual: true });
+    if (!f.value) questions.push({ field: f.id, label: `${label} (type it yourself)`, kind: f.kind, required: true, manual: true });
     return;
   }
   if (f.kind === "file") {
     // The resume is done; a cover letter or other document is yours to add for now.
     if (!f.hasFile && !AUTOFILL_BOX.test(f.context ?? "") && f.required)
-      questions.push({ label: COVER.test(`${f.label} ${f.context}`) ? "Cover letter (attach it in Chrome)" : `${label} (attach it in Chrome)`, kind: "file", required: true, manual: true });
+      questions.push({ field: f.id, label: COVER.test(`${f.label} ${f.context}`) ? "Cover letter (attach it in Chrome)" : `${label} (attach it in Chrome)`, kind: "file", required: true, manual: true });
     return;
   }
   const correctable = replacePrefilled && ((REPLACEABLE.has(f.kind) && !f.prompt && !f.inSection) || jobFieldToCorrect(f, plan));
@@ -175,7 +175,7 @@ async function fillField(
     const v = entryAnswer(f, ctx.bank.fields, ctx.contact.city, plan);
     if (v === SKIP_ENTRY) return;
     if (v === null) {
-      if (f.required) questions.push({ label: `${label} (fill in Chrome)`, kind: f.kind, required: true, manual: true });
+      if (f.required) questions.push({ field: f.id, label: `${label} (fill in Chrome)`, kind: f.kind, required: true, manual: true });
       return;
     }
     ans = { value: v, from: "bank" };
@@ -186,7 +186,7 @@ async function fillField(
   }
   if (ans.skip) {
     // Left empty on purpose (race, middle name…); if the form insists, it's your call.
-    if (f.required && !f.value) questions.push({ label, kind: f.kind, required: true, options: f.options?.length ? f.options : undefined });
+    if (f.required && !f.value) questions.push({ field: f.id, label, kind: f.kind, required: true, options: f.options?.length ? f.options : undefined });
     return;
   }
   if (f.value) {
@@ -196,7 +196,7 @@ async function fillField(
     if (f.kind === "date" && dateDigits(f, ans.value) === f.value) return;
   }
   if (ans.agreement) {
-    questions.push({ label, kind: f.kind, required: f.required, agreement: true });
+    questions.push({ field: f.id, label, kind: f.kind, required: f.required, agreement: true });
     return;
   }
   let options = f.options;
@@ -205,18 +205,26 @@ async function fillField(
   if (ans.value === null || ans.value === "") {
     if (f.kind === "combobox" && !options) options = await openDropdown(d, f);
     if (f.kind === "combobox") await d.key("Escape");
-    questions.push({ label, kind: f.kind, required: f.required, options: options?.length ? options : undefined });
+    questions.push({ field: f.id, label, kind: f.kind, required: f.required, options: options?.length ? options : undefined });
     return;
   }
 
+  // A required list offering one choice ("Preferred Location: Vadodara", the job's own city): that one.
+  if ((f.kind === "select" || f.kind === "radio" || f.kind === "combobox") && f.required && options?.length === 1 && !pickOption(ans.value ?? "", options)) {
+    ans = { ...ans, value: options[0] };
+  }
+  // A yes/no about receiving messages (SMS, WhatsApp, marketing) under an unrelated label: no.
+  if ((f.kind === "radio" || f.kind === "select") && options?.length && !pickOption(ans.value ?? "", options) && options.every((o) => /consent|opt (in|out)|subscribe|receiv/i.test(o)) && options.some((o) => /\b(sms|text messages?|whatsapp|marketing|newsletter)\b/i.test(o))) {
+    ans = { ...ans, value: "No" };
+  }
   try {
-    const shown = await put(d, f, ans.value, options ?? []);
+    const shown = await put(d, f, ans.value ?? "", options ?? []);
     if (shown) filled.push({ label, value: short(shown) });
-    else questions.push({ label, kind: f.kind, required: f.required, options: options?.length ? options : undefined });
+    else questions.push({ field: f.id, label, kind: f.kind, required: f.required, options: options?.length ? options : undefined });
   } catch (e) {
     notes.push(`Couldn't fill “${short(label)}” (${(e as Error).message.split("\n")[0]}).`);
     if (f.kind === "combobox") await d.key("Escape").catch(() => {}); // don't leave its list open over the next question
-    questions.push({ label, kind: f.kind, required: f.required, options: options?.length ? options : undefined });
+    questions.push({ field: f.id, label, kind: f.kind, required: f.required, options: options?.length ? options : undefined });
   }
 }
 
