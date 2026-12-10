@@ -4,9 +4,9 @@ import { learnFromForm } from "@/server/services/autofill";
 export const dynamic = "force-dynamic";
 
 /**
- * Answers you typed on an application form yourself, for questions autofill couldn't answer. They
- * join your remembered answers (Profile → Application answers), so the next form asking the same
- * thing is filled for you.
+ * Answers you gave on an application form yourself: questions autofill couldn't answer, and ones
+ * where you changed its answer. They join your remembered answers (Profile → Application answers),
+ * so the next form asking the same thing is filled your way. Answers with the questions kept.
  */
 export async function POST(request: Request, ctx: RouteContext<"/api/helper/runs/[id]/learn">) {
   const uid = await requireHelper(request);

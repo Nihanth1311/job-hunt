@@ -1183,3 +1183,29 @@ against the same "no longer accepting applications" wording the extension uses (
 - Job boards (LinkedIn, Naukri…) are never asked: their terms forbid automated access.
 **Limits:** Eightfold sites (Qualcomm, Microsoft) and others that build their pages in the browser
 still show a closed job as a page with nothing to read, so those stay until their normal 30 days.
+
+### Autofill remembers the answers you correct
+**Before:** only questions autofill left empty were learned. An answer it got wrong and you fixed
+(gender, notice period, "how did you hear about us") was filled wrongly again on the next form.
+**Now:** the extension notes what it left in every box of each page it fills. When you change one,
+it saves your answer to Profile → Application answers (remembered answers come before the built-in
+rules), and a note in the page's corner says so. Your answer is also used at once on later pages of
+the same form.
+- Only your own typing and clicks count: autofill's are never "trusted" browser events, so its own
+  filling, and a site changing a box by itself, are never mistaken for yours.
+- Answers are read 2 seconds after you stop, and at once when you press a button or leave the page.
+- Not kept: files, dates, entries in a work or education history, agreements, emptied boxes, long
+  texts and questions about the company itself ("Why do you want to work at …?"). Anything
+  remembered can be removed in Profile → Application answers.
+
+**Faster and quieter:**
+- The page script no longer reads the page (its text and every control, inside web components too)
+  several times a second when nothing has changed. It looks when something is added, removed, shown
+  or hidden, or the address changes, plus every 3 seconds for changes inside web components.
+- The filler hands back the boxes it last read, so the extension doesn't read the page again after
+  filling.
+- The same "waiting…" message is not sent to Job Hunt again within 20 seconds.
+**Testing:** a stand-in form where you answer an empty box and correct gender from Male to Female by
+clicking and typing: both are saved, nothing you didn't touch is. The other extension tests still
+reach the same stops, with Submit never pressed. The reload test can't reopen the menu after the
+extension reloads itself in Playwright's Chromium, before this change too.

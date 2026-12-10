@@ -288,13 +288,14 @@ async function onMessage(msg: ToBackground, sender: chrome.runtime.MessageSender
     case "settings":
       return popupState();
     case "learn": {
-      // Answers you typed on the form, for the questions autofill left you: remembered for next time.
+      // Answers you gave on the form (questions left for you, answers you corrected): remembered for next time.
       const res = await call(`/api/helper/runs/${encodeURIComponent(msg.runId)}/learn`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ answers: msg.answers }),
       }).catch(() => null);
-      return { saved: res?.ok ? ((await res.json()) as { saved: number }).saved : 0 };
+      const saved = res?.ok ? ((await res.json().catch(() => ({}))) as { saved?: unknown }).saved : null;
+      return { saved: Array.isArray(saved) ? saved : [] };
     }
     case "fillTab":
       return { message: await fillTab(msg.tabId) };

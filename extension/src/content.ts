@@ -9,7 +9,7 @@
 //   5. stops at the page whose button would submit. Submit is always yours.
 // On your Job Hunt site it only notices you pressing Autofill, so the run starts at once.
 
-import { MULTI_PAGE, type AutofillReport, type RunStatus } from "@/shared/autofill";
+import { MULTI_PAGE, normQuestion, type AutofillReport, type RunStatus } from "@/shared/autofill";
 import { isJobBoard } from "@/shared/core/links";
 import { fillForm, refuseCookies } from "../../helper/fill";
 import { BLOCKED, CHECK_FRAME, CLOSED, HUMAN_CHECK, isForm, SUBMITTED_TEXT, SUBMITTED_URL, WORKDAY_HOST, type FormField, type PageState } from "../../helper/scan";
@@ -35,37 +35,92 @@ let run: RunState | null = null;
 const pageMemo = new Map<string, { handled: Set<string>; resume: boolean }>();
 
 /**
- * The questions autofill left for you, by the form's mark on their box. When you've answered one
- * (read as you press a button on the form, leave the page, or every few seconds), the answer goes
- * to Job Hunt's remembered answers, so the next form asking the same is filled for you.
- * Agreements, files, passwords and captchas are never in here.
+ * Every box on the pages autofill filled, by the form's mark on it (data-jh): its question, and what
+ * autofill left in it ("" for a question it left for you). When you change one (your own typing or
+ * clicks, never autofill's), your answer goes to Job Hunt's remembered answers, and the next form
+ * asking the same is filled your way: a question it couldn't answer, or one it answered wrongly.
+ * Not kept: files, dates, entries in a work or education history, agreements, and empty boxes.
  */
-const asked = new Map<string, { label: string; kind: string }>();
+const watched = new Map<string, { label: string; kind: string; filled: string }>();
+/** Boxes you touched (typed in, clicked, changed) since their answer was last read. */
+const touched = new Set<string>();
+/** Agreements and things to do yourself: never remembered. */
+const notLearned = new Set<string>();
 
-/** What each box held at the last regular look: an answer is kept once it stopped changing. */
-const lastSeen = new Map<string, string>();
+/** The field a real event happened in: the element's own mark, or its group's (radio choices, labels). */
+function fieldOf(e: Event): string | null {
+  let el = (e.composedPath()[0] ?? null) as Element | null;
+  if (el instanceof HTMLLabelElement && el.control) el = el.control;
+  for (let i = 0; el && i < 15; i++) {
+    const d = (el as HTMLElement).dataset;
+    if (d?.jh) return d.jh;
+    if (d?.jhGroup) return d.jhGroup;
+    el = el.parentElement ?? ((el.getRootNode() as ShadowRoot).host as Element | undefined) ?? null;
+  }
+  return null;
+}
 
-/** `settled`: from the regular look, so only answers unchanged since the last one (not half-typed). */
-function learn(settled = false) {
-  if (!run || !asked.size) return;
+/** Remember what autofill left in each box on this page (a box you're changing keeps its first value). */
+function watchPage(fields: FormField[]) {
+  for (const f of fields) {
+    if (!f.label || /^\(unlabelled/.test(f.label) || f.kind === "file" || f.kind === "date" || (f.inSection && f.inSection !== "other")) continue;
+    if (watched.has(f.id) && touched.has(f.id)) continue;
+    watched.set(f.id, { label: f.label, kind: f.kind, filled: valueOf(f) });
+  }
+}
+const valueOf = (f: FormField) => {
+  const v = (f.value ?? "").trim();
+  return f.kind === "checkbox" && !f.options ? (v === "checked" ? "Yes" : "No") : v;
+};
+
+/** Read the boxes you touched; send the ones whose answer you changed. */
+function learn() {
+  clearTimeout(learnSoon);
+  if (!run || !touched.size) return;
   const now = new Map(readFields().map((f) => [f.id, f]));
   const answers: { label: string; value: string }[] = [];
-  for (const [id, q] of asked) {
+  for (const id of [...touched]) {
+    const w = watched.get(id);
     const f = now.get(id);
-    if (!f) continue;
-    let value = (f.value ?? "").trim();
-    if (f.kind === "checkbox" && !f.options) value = value === "checked" ? "Yes" : "";
-    if (!value) continue;
-    if (settled && lastSeen.get(id) !== value) {
-      lastSeen.set(id, value);
+    if (!w || !f || notLearned.has(id)) {
+      touched.delete(id);
       continue;
     }
-    answers.push({ label: q.label, value });
-    asked.delete(id);
-    lastSeen.delete(id);
+    const value = valueOf(f);
+    // Not changed yet (a list still open, a box only clicked): look again next time.
+    if (value === w.filled) continue;
+    touched.delete(id);
+    // Emptied, or a box autofill left alone that you then didn't tick: nothing to remember.
+    if (!value || (w.filled === "" && value === "No" && w.kind === "checkbox")) continue;
+    answers.push({ label: w.label, value });
+    w.filled = value;
+    // Later pages of this same form use it at once.
+    run.task.bank.learned[normQuestion(w.label, run.task.job.company)] = value;
   }
-  if (answers.length) void send({ type: "learn", runId: run.runId, answers }).catch(() => {});
+  if (!answers.length) return;
+  void send<{ saved?: string[] }>({ type: "learn", runId: run.runId, answers })
+    .then((r) => {
+      const saved = r?.saved ?? [];
+      if (saved.length) toast(`Job Hunt will remember ${saved.length === 1 ? `your answer to “${short(saved[0])}”` : `your ${saved.length} answers`} for the next forms.`);
+    })
+    .catch(() => {});
 }
+let learnSoon: ReturnType<typeof setTimeout> | undefined;
+const short = (t: string) => (t.length > 60 ? `${t.slice(0, 57)}…` : t);
+
+/** A small note in the page's corner, gone after a few seconds. Text only, in a closed shadow root. */
+function toast(text: string) {
+  const host = document.createElement("div");
+  host.style.cssText = "position:fixed;right:16px;bottom:16px;z-index:2147483647;pointer-events:none";
+  const box = document.createElement("div");
+  box.textContent = text;
+  box.style.cssText =
+    "font:13px/1.4 system-ui,sans-serif;background:#1c1917;color:#fafaf9;padding:10px 14px;border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,.25);max-width:320px";
+  host.attachShadow({ mode: "closed" }).append(box);
+  document.documentElement.append(host);
+  setTimeout(() => host.remove(), 4500);
+}
+
 let autoNext = true;
 let busy = false;
 let sig = "";
@@ -90,9 +145,16 @@ const quickSig = () => {
 const signature = (s: PageState, fields: FormField[]) =>
   [s.gate ? "gate" : "", s.step || s.heading, s.url, fields.slice(0, 6).map((f) => f.label).join("|")].join("::");
 
+/** The last message sent, so the same "waiting…" isn't sent again on every small change to the page. */
+let lastSaid = { text: "", at: 0 };
+
 /** Tell Job Hunt where this run stands. A run cancelled on the site stops here. */
 async function say(status: RunStatus, message: string, report: AutofillReport = {}) {
   if (!run) return;
+  // The same news without a report, again within 20 s: nothing to tell (the 20 s still catch a cancel).
+  const text = `${run.runId}|${status}|${message}`;
+  if (!report.questions && !report.filled && text === lastSaid.text && Date.now() - lastSaid.at < 20_000) return;
+  lastSaid = { text, at: Date.now() };
   run.status = status;
   // Everything filled so far goes with every message, so the job page never shows less than was done.
   report = { filled: run.filled, pages: run.pages, resume: run.resume, ...report };
@@ -196,8 +258,8 @@ async function step(): Promise<boolean> {
   pageMemo.set(key, memo);
   const result = await fillForm(d, task, { multipage, resumeDone: run.resumeDone, firstVisit, workday, handled: memo.handled, resumeHere: memo.resume });
   if (result.uploaded) memo.resume = true;
-  for (const q of result.report.questions ?? [])
-    if (q.field && !q.manual && !q.agreement && q.kind !== "file" && !/^\(unlabelled/.test(q.label)) asked.set(q.field, { label: q.label, kind: q.kind });
+  for (const q of result.report.questions ?? []) if (q.field && (q.manual || q.agreement)) notLearned.add(q.field);
+  watchPage(result.fields);
   if (!run) return false;
   if (result.uploaded) {
     run.resumeDone = true;
@@ -259,7 +321,15 @@ const deepDisabled = () => {
   return !!b && (b.disabled || b.getAttribute("aria-disabled") === "true");
 };
 
-/** Every 2 seconds: submitted? changed? If the page changed, take a step. */
+/**
+ * Something on the page changed since the last look (the MutationObserver says so), or the address
+ * did. Changes inside web components aren't seen by it, so every 5th look goes ahead anyway.
+ */
+let dirty = true;
+let lastHref = "";
+let idle = 0;
+
+/** Several times a second: submitted? changed? If the page changed, take a step. */
 async function tick(force = false) {
   if (!run || busy) return;
   // The extension was reloaded: this copy is cut off, and the new one carries on.
@@ -267,6 +337,10 @@ async function tick(force = false) {
     run = null;
     return;
   }
+  // Nothing happened on the page: skip reading it (its text and controls cost time on big forms).
+  if (!force && !dirty && location.href === lastHref && ++idle % 5) return;
+  dirty = false;
+  lastHref = location.href;
   if (SUBMITTED_URL.test(location.href) || (run.pages.length > 0 && SUBMITTED_TEXT.test(bodyText()))) {
     await say("submitted", "Submitted.");
     run = null;
@@ -284,6 +358,7 @@ async function tick(force = false) {
     busy = false;
     // After pressing Next the new page is looked at on the next tick; otherwise only when it changes.
     sig = moved ? "" : quickSig();
+    if (moved) dirty = true;
   }
 }
 
@@ -294,7 +369,7 @@ function watchJobHunt() {
     "click",
     (e) => {
       const b = (e.target as Element | null)?.closest?.("button, a");
-      if (b && (b.closest("#autofill") || /^(autofill|autofill again|carry on|tailor & apply)\b/i.test((b.textContent ?? "").trim()))) void send({ type: "poll" });
+      if (b && (b.closest("#autofill") || /^(autofill|autofill again|carry on)\b/i.test((b.textContent ?? "").trim()))) void send({ type: "poll" });
     },
     true,
   );
@@ -309,18 +384,33 @@ function loop() {
   if (looping) return;
   looping = true;
   setInterval(() => void tick(), 600);
-  // Your answers to the questions left for you: read them before the page moves on.
-  document.addEventListener("click", (e) => {
-    const t = e.target as Element | null;
-    if (t?.closest?.("button, [role=button], input[type=submit], a")) learn();
-  }, true);
+  // Your own changes to the form (real typing and clicks: autofill's are never "trusted" events).
+  // Read 2 seconds after you stop, and at once when you press a button or leave the page.
+  const yours = (e: Event) => {
+    if (!e.isTrusted || !run) return;
+    const id = fieldOf(e);
+    if (!id || !watched.has(id)) return;
+    touched.add(id);
+    clearTimeout(learnSoon);
+    learnSoon = setTimeout(learn, 2000);
+  };
+  for (const type of ["input", "change", "pointerdown", "keydown"]) document.addEventListener(type, yours, true);
+  document.addEventListener(
+    "click",
+    (e) => {
+      const t = e.target as Element | null;
+      if (t?.closest?.("button, [role=button], input[type=submit], a")) learn();
+    },
+    true,
+  );
   window.addEventListener("pagehide", () => learn());
-  setInterval(() => learn(true), 4000);
   let soon: ReturnType<typeof setTimeout> | undefined;
   new MutationObserver(() => {
+    dirty = true;
     clearTimeout(soon);
     soon = setTimeout(() => void tick(), 250);
-  }).observe(document.documentElement, { childList: true, subtree: true });
+    // Boxes and pages coming and going, and windows shown by un-hiding them (not only by adding them).
+  }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "aria-hidden", "open", "aria-modal"] });
 }
 
 async function main() {

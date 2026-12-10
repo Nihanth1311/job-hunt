@@ -15,6 +15,8 @@ export interface FillResult {
   uploaded: boolean;
   /** Required things only you can do in Chrome: tick a consent box, attach a file, fill a work-history entry. */
   yoursInChrome: number;
+  /** The page's boxes as the last look after filling saw them. */
+  fields: FormField[];
 }
 
 export interface FillOptions {
@@ -136,7 +138,7 @@ export async function fillForm(d: Driver, task: HelperTask, opts: FillOptions = 
   const unique = questions.filter((q) => (seen.has(q.label) ? false : (seen.add(q.label), true)));
   const blocking = unique.filter((q) => q.required && !q.agreement && !q.manual).length;
   const yoursInChrome = unique.filter((q) => q.required && (q.agreement || q.manual)).length;
-  return { report: { filled, questions: unique, notes, resume: resumeName }, blocking, uploaded, yoursInChrome };
+  return { report: { filled, questions: unique, notes, resume: resumeName }, blocking, uploaded, yoursInChrome, fields };
 }
 
 /**

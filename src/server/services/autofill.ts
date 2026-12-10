@@ -303,12 +303,13 @@ export async function answerRun(
 }
 
 /**
- * Answers you typed on the form yourself (the extension reads them from the boxes autofill left
- * for you), kept as remembered answers so the next form asking the same is filled. Not kept: ones
- * about this company only ("Why do you want to work at …?"), long texts, and anything too short
- * to be a question. Returns how many were kept, or null for a run that isn't yours.
+ * Answers you gave on the form yourself (the extension reads the boxes you changed: ones autofill
+ * left for you, and ones where you corrected its answer), kept as remembered answers. They come
+ * before the built-in rules (decide), so the next form asking the same is filled your way. Not
+ * kept: ones about this company only ("Why do you want to work at …?"), long texts, and anything
+ * too short to be a question. Returns the questions kept, or null for a run that isn't yours.
  */
-export async function learnFromForm(userId: string, runId: string, answers: { label: string; value: string }[]): Promise<number | null> {
+export async function learnFromForm(userId: string, runId: string, answers: { label: string; value: string }[]): Promise<string[] | null> {
   const run = await ownRun(userId, runId);
   if (!run) return null;
   const db = await getDb();
@@ -317,17 +318,19 @@ export async function learnFromForm(userId: string, runId: string, answers: { la
   const keep = answers
     .map((a) => ({ label: a.label.trim().slice(0, 500), value: a.value.trim() }))
     .filter((a) => a.label.length >= 3 && a.value && a.value.length <= 300 && !isCompanySpecific(a.label, company) && !/\(unlabelled question\)/.test(a.label));
-  if (!keep.length) return 0;
+  if (!keep.length) return [];
   const bank = await getAnswerBank(userId);
   bank.labels ??= {};
+  const saved: string[] = [];
   for (const a of keep) {
     const q = normQuestion(a.label, company);
     if (!q) continue;
     bank.learned[q] = a.value;
     bank.labels[q] = company ? a.label.split(company).join("[company]") : a.label;
+    saved.push(a.label);
   }
-  await saveAnswerBank(userId, bank);
-  return keep.length;
+  if (saved.length) await saveAnswerBank(userId, bank);
+  return saved;
 }
 
 /** "Cancel" on the job page: only for a run that's still going. */
