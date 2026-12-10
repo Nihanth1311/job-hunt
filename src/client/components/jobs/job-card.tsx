@@ -71,6 +71,7 @@ export function JobCard({ job, googleQuota }: { job: JobListItem; googleQuota?: 
               estimated={job.salaryEstimated}
               ctc={job.mentionsCtc}
             />
+            {job.closedAt && <Badge tone="bad">Closed on the company site</Badge>}
             {exp && <Badge tone={job.expFit ? "neutral" : "bad"}>{exp}</Badge>}
             <Badge tone="neutral">{source}</Badge>
             {job.companyUrl && (

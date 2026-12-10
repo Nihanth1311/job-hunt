@@ -100,3 +100,10 @@ export function researchUrl(job: { company: string; title: string }): string {
   const q = [job.company.trim(), job.title.trim(), "salary"].filter(Boolean).join(" ");
   return `https://www.google.com/search?q=${encodeURIComponent(q)}`;
 }
+
+/**
+ * A job that has closed, in the words careers sites use. The extension and the helper test a page's
+ * text with it; the server's check of the feed (server/fetching/closed.ts) tests a job page's HTML.
+ */
+export const CLOSED =
+  /no longer (accepting applications|available|open|active|accepting)|(job|position|posting|vacancy|requisition|role) (is|has been) (closed|filled|removed|expired|no longer)|(is )?not available any ?more|job you are trying to apply for is not available|this job has expired|position has been filled|job (posting )?(is )?(closed|expired)\b|page you are looking for (doesn.?t|does not) exist/i;

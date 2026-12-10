@@ -10,7 +10,7 @@ import { JobActions } from "@/client/components/jobs/job-actions";
 import { ClaudeHelp } from "@/client/components/resumes/claude-help";
 import { JumpLink } from "@/client/components/layout/jump-link";
 import { TailorResume } from "@/client/components/resumes/tailor-resume";
-import { Badge, buttonClass, Card, CardTitle, CategoryBadge, cx, Icon, SalaryBadge, ScorePill } from "@/client/components/ui";
+import { Badge, buttonClass, Callout, Card, CardTitle, CategoryBadge, cx, Icon, SalaryBadge, ScorePill } from "@/client/components/ui";
 import { experienceLabel, isInternship, parseExperience, salaryLabel } from "@/shared/core/classify";
 import { isLatex } from "@/shared/core/latex";
 import { scoreResume } from "@/shared/core/resume-score";
@@ -127,6 +127,13 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
                 </Badge>
               )}
             </div>
+
+            {job.closedAt && (
+              <Callout tone="bad" className="mt-4 text-sm">
+                This job has closed: its careers site said so when Job Hunt checked on{" "}
+                <span suppressHydrationWarning>{formatDate(job.closedAt)}</span>. It&apos;s no longer in New.
+              </Callout>
+            )}
 
             {application && (
               <Link

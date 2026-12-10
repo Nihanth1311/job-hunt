@@ -155,6 +155,13 @@ export const jobs = pgTable(
     missingSkills: jsonb("missing_skills").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
 
     status: text("status").notNull().default("new"), // new | saved | skipped | applied
+    /**
+     * When its careers site said the job has closed (server/fetching/closed.ts). A closed job leaves
+     * the New feed; a saved one stays in Saved, marked closed.
+     */
+    closedAt: ts("closed_at"),
+    /** When that check last found it still open (or couldn't tell), so the next check starts elsewhere. */
+    openCheckedAt: ts("open_checked_at"),
   },
   (t) => [
     uniqueIndex("jobs_user_dedupe_idx").on(t.userId, t.dedupeKey),

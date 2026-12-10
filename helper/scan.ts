@@ -497,9 +497,8 @@ export const HUMAN_CHECK = /verification required|unusual activity|slide (right|
 export const CHECK_FRAME = /captcha-delivery\.com|datadome|hcaptcha\.com|google\.com\/recaptcha|recaptcha\.net|challenges\.cloudflare\.com|arkoselabs|funcaptcha|geetest/i;
 export const WORKDAY_HOST = /^https:\/\/[^/]*\.(myworkdayjobs|myworkdaysite|workday)\.com\//i;
 
-/** A job that has closed, in the words careers sites use. */
-export const CLOSED =
-  /no longer (accepting applications|available|open|active|accepting)|(job|position|posting|vacancy|requisition|role) (is|has been) (closed|filled|removed|expired|no longer)|(is )?not available any ?more|job you are trying to apply for is not available|this job has expired|position has been filled|job (posting )?(is )?(closed|expired)\b|page you are looking for (doesn.?t|does not) exist/i;
+/** A job that has closed, in the words careers sites use (shared with the server's check of the feed). */
+export { CLOSED } from "../src/shared/core/links";
 
 /** Boxes on a careers page that aren't an application: job search, filters, alerts. */
 const NOT_APPLICATION = /search|keyword|filter|sort by|job alerts?|alert|subscribe|newsletter|radius|distance/i;

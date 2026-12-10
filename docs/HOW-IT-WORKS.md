@@ -1161,3 +1161,25 @@ BlackRock's Workday job in your own Chrome:
 **Limits of testing:** the headless test browser is turned away by Workday's and several sites' bot
 protection, and that isn't the case in your own Chrome. Those flows were checked on stand-in pages
 and, for BlackRock's window, by hand in your Chrome.
+
+### Closed jobs leave the feed
+**Why:** a check of the company-site links behind the feed found most of them closed (Qualcomm,
+Oracle/JPMorgan, Roche, Citi, Mastercard), so you kept opening jobs you couldn't apply to.
+**What happens now:** after each scheduler pass (so only when the database is awake anyway), the
+server asks careers sites about up to 40 jobs in New (last 30 days) and Saved, those not asked about
+for longest first (`server/fetching/closed.ts`). Where the hiring system has a public JSON address
+for one job, that answers: Workday and Greenhouse, Lever and SmartRecruiters 404 a closed job, Oracle
+finds no requisition, Ashby leaves it off the board. Any other careers page is read and tested
+against the same "no longer accepting applications" wording the extension uses (`CLOSED`, now in
+`shared/core/links.ts`).
+- A closed job gets `closed_at` and leaves New, the counts, the digest and "similar jobs". A saved
+  one stays in Saved with a red "Closed on the company site" label, and its page says when.
+- Every person's copy of the same job is closed by one request.
+- Only a clear answer closes a job: a 429, 403, timeout or a page that says nothing leaves it, and it
+  is asked again after 12 hours. Two refusals in a row and that site waits for the next pass.
+- Requests go one at a time per hiring system (every Workday company shares one rate limit), 1.5 s
+  apart, and name themselves `job-hunt-closed-check`: never passing for a browser. Workday answers
+  429 to Node's default agent, which many scripts share.
+- Job boards (LinkedIn, Naukri…) are never asked: their terms forbid automated access.
+**Limits:** Eightfold sites (Qualcomm, Microsoft) and others that build their pages in the browser
+still show a closed job as a page with nothing to read, so those stay until their normal 30 days.

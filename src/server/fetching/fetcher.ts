@@ -402,7 +402,7 @@ export async function sendMorningDigest(userId: string): Promise<void> {
   const keys = await getSecrets(userId);
   const since = hoursAgo(24);
   // Only jobs whose full requirements were checked and fit you.
-  const relevant = and(eq(schema.jobs.userId, userId), gte(seenAt, since), eq(schema.jobs.fit, "fit"), eq(schema.jobs.status, "new"));
+  const relevant = and(eq(schema.jobs.userId, userId), gte(seenAt, since), eq(schema.jobs.fit, "fit"), eq(schema.jobs.status, "new"), isNull(schema.jobs.closedAt));
 
   const counts = await db
     .select({ category: schema.jobs.category, n: sql<number>`count(*)::int` })

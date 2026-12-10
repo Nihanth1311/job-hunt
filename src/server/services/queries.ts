@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, getTableColumns, gte, ilike, inArray, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, gte, ilike, inArray, isNull, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { getDb, schema } from "../db";
 import { hoursAgo, seenAt } from "./jobs";
 import { RETIRED_SOURCES } from "../fetching/sources";
@@ -71,7 +71,7 @@ async function filterParts(uid: string, f: JobFilters, window: WindowKey = f.win
     loc: [],
     q: [],
   };
-  if (f.view === "new") parts.base.push(gte(seenAt, hoursAgo(WINDOWS[window])), notInArray(j.source, RETIRED_SOURCES));
+  if (f.view === "new") parts.base.push(gte(seenAt, hoursAgo(WINDOWS[window])), notInArray(j.source, RETIRED_SOURCES), isNull(j.closedAt));
 
   if (f.category === "tech") parts.category.push(ne(j.category, "other"));
   else if (f.category !== "all") parts.category.push(eq(j.category, f.category));
@@ -212,7 +212,7 @@ export async function careerSiteCounts(uid: string): Promise<Record<string, numb
     .select({ company: schema.jobs.company, n: sql<number>`count(*)::int` })
     .from(schema.jobs)
     .where(
-      and(eq(schema.jobs.userId, uid), inArray(schema.jobs.source, [...CAREER_SOURCES]), eq(schema.jobs.status, "new"), gte(seenAt, hoursAgo(720))),
+      and(eq(schema.jobs.userId, uid), inArray(schema.jobs.source, [...CAREER_SOURCES]), eq(schema.jobs.status, "new"), isNull(schema.jobs.closedAt), gte(seenAt, hoursAgo(720))),
     )
     .groupBy(schema.jobs.company);
   return Object.fromEntries(rows.map((r) => [r.company, r.n]));
@@ -265,6 +265,7 @@ export async function jobPageData(uid: string, id: string) {
           ne(schema.jobs.id, id),
           ne(schema.jobs.status, "skipped"),
           ne(schema.jobs.fit, "no"),
+          isNull(schema.jobs.closedAt),
         ),
       )
       .orderBy(readyFirst, desc(schema.jobs.score))
@@ -278,6 +279,7 @@ export async function jobPageData(uid: string, id: string) {
           eq(schema.jobs.category, job.category),
           ne(schema.jobs.company, job.company),
           eq(schema.jobs.status, "new"),
+          isNull(schema.jobs.closedAt),
           ne(schema.jobs.fit, "no"),
           gte(seenAt, hoursAgo(24 * 7)),
           notInArray(schema.jobs.source, RETIRED_SOURCES),
@@ -419,7 +421,7 @@ export async function dashboardData(uid: string) {
   const db = await getDb();
   // "Ready to apply": the verdict already rules out senior, non-tech and underpaid roles.
   const relevant = (hours: number, verdict = "fit") =>
-    and(eq(schema.jobs.userId, uid), eq(schema.jobs.status, "new"), gte(seenAt, hoursAgo(hours)), eq(schema.jobs.fit, verdict), notInArray(schema.jobs.source, RETIRED_SOURCES));
+    and(eq(schema.jobs.userId, uid), eq(schema.jobs.status, "new"), isNull(schema.jobs.closedAt), gte(seenAt, hoursAgo(hours)), eq(schema.jobs.fit, verdict), notInArray(schema.jobs.source, RETIRED_SOURCES));
   const byCategory = async (hours: number) =>
     db
       .select({ category: schema.jobs.category, n: sql<number>`count(*)::int` })

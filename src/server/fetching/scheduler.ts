@@ -1,6 +1,7 @@
 import "server-only";
 import { isDue, nextSlot, slotStart } from "@/shared/core/schedule";
 import { allUserIds, cleanup, maybeSendMorningDigest, runFetch, unfinishedFetches } from "./fetcher";
+import { checkClosedJobs } from "./closed";
 import { ensureScored } from "../services/jobs";
 import { getPreferences, getState } from "../services/settings";
 
@@ -65,6 +66,9 @@ async function doTick() {
       await maybeSendMorningDigest(userId).catch((e) => console.error("[digest]", userId, e));
       next = Math.min(next, nextSlot(hours));
     }
+    // Ask careers sites whether some of the jobs in New and Saved have closed (fetching/closed.ts).
+    const shut = await checkClosedJobs().catch((e) => (console.error("[closed]", e), null));
+    if (shut?.closed) console.log(`[closed] ${shut.closed} of ${shut.checked} jobs checked have closed`);
     await cleanup();
     g.__jobHuntQuietUntil = next;
   } catch (err) {
