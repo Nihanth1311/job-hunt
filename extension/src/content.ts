@@ -329,6 +329,25 @@ let dirty = true;
 let lastHref = "";
 let idle = 0;
 
+/** When you last typed or clicked in the form (pressing a button doesn't count: that's moving on). */
+let lastYours = 0;
+const YOURS_MS = 3000;
+
+/** A dropdown list is open on the page (autofill closes the ones it opens, so this one is yours). */
+function listOpen(): boolean {
+  const open = document.querySelectorAll(
+    "[role=listbox], [data-automation-id=activeListContainer], [role=combobox][aria-expanded=true], [aria-haspopup=listbox][aria-expanded=true]",
+  );
+  for (const el of open) if ((el as HTMLElement).getClientRects().length) return true;
+  return false;
+}
+
+/** Typing or clicking just now, or a list open that you opened (within the last minute: a list a form always shows doesn't stop autofill). */
+const youreBusy = () => {
+  const ago = Date.now() - lastYours;
+  return ago < YOURS_MS || (ago < 60_000 && listOpen());
+};
+
 /** Several times a second: submitted? changed? If the page changed, take a step. */
 async function tick(force = false) {
   if (!run || busy) return;
@@ -339,6 +358,12 @@ async function tick(force = false) {
   }
   // Nothing happened on the page: skip reading it (its text and controls cost time on big forms).
   if (!force && !dirty && location.href === lastHref && ++idle % 5) return;
+  // You're using the form (typing, or a list you opened): hands off, or filling would close your
+  // list (a list's search box looks like a new, empty question). Look again once you've paused.
+  if (!force && youreBusy()) {
+    dirty = true;
+    return;
+  }
   dirty = false;
   lastHref = location.href;
   if (SUBMITTED_URL.test(location.href) || (run.pages.length > 0 && SUBMITTED_TEXT.test(bodyText()))) {
@@ -395,6 +420,14 @@ function loop() {
     learnSoon = setTimeout(learn, 2000);
   };
   for (const type of ["input", "change", "pointerdown", "keydown"]) document.addEventListener(type, yours, true);
+  // Any real typing or clicking in the form, so autofill waits while you're at it.
+  const active = (e: Event) => {
+    if (!e.isTrusted) return;
+    const t = e.composedPath()[0] as Element | null;
+    if (e.type === "pointerdown" && t?.closest?.("button:not([aria-haspopup]), input[type=submit], a")) return;
+    lastYours = Date.now();
+  };
+  for (const type of ["input", "pointerdown", "keydown"]) document.addEventListener(type, active, true);
   document.addEventListener(
     "click",
     (e) => {

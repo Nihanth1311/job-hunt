@@ -157,7 +157,7 @@ export const scan = () => (() => {
   // Workday's repeating entries (work history, education…), filled by its resume reader.
   const sectionOf = (el) => {
     const g = el.closest('[role=group][aria-labelledby$="-section"]');
-    return g && /work-?experience|education|language|skill|website/i.test(g.getAttribute("aria-labelledby") || "") ? g : null;
+    return g && /work-?(experience|history)|employment|education|language|skill|website/i.test(g.getAttribute("aria-labelledby") || "") ? g : null;
   };
   const panelOf = (el) => {
     const p = el.closest('[role=group][aria-labelledby$="-panel"]');
@@ -173,7 +173,7 @@ export const scan = () => (() => {
     // Inside a Workday entry (Work Experience 1, Education 1…): say which, and name the entry in the label.
     const section = type === "file" ? null : sectionOf(el);
     const sectionId = section ? section.getAttribute("aria-labelledby") || "" : "";
-    const sectionKind = !section ? "" : /work/i.test(sectionId) ? "work" : /education/i.test(sectionId) ? "education" : /language/i.test(sectionId) ? "languages" : /website/i.test(sectionId) ? "websites" : "other";
+    const sectionKind = !section ? "" : /work|employment/i.test(sectionId) ? "work" : /education/i.test(sectionId) ? "education" : /language/i.test(sectionId) ? "languages" : /website/i.test(sectionId) ? "websites" : "other";
     const panel = section ? panelOf(el) : "";
     const add = (o) => out.push(section ? { ...o, inSection: sectionKind, label: (panel ? panel + " › " : "") + o.label } : o);
 
