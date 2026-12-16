@@ -118,6 +118,13 @@ function jobSkills(title: string, description: string): { name: string; weight: 
   }));
 }
 
+/** The job's skills as the scorer sees them, most important first, so the tailor prompt can aim at them. */
+export function jobSkillList(title: string, description: string): { name: string; required: boolean }[] {
+  return jobSkills(title, description)
+    .sort((a, b) => Number(b.required) - Number(a.required) || b.weight - a.weight)
+    .map(({ name, required }) => ({ name, required }));
+}
+
 // ---------- The resume ----------
 
 type SectionKind = "experience" | "projects" | "skills" | "education" | "summary" | "other";
@@ -249,8 +256,10 @@ const RELATED: Partial<Record<Category, Category[]>> = {
 };
 const SHOWN_CREDIT = { recent: 1, work: 0.9, project: 0.8, listed: 0.45, no: 0 } as const;
 const VERB =
-  /^(built|designed|developed|led|launched|shipped|created|implemented|improved|reduced|increased|optimi[sz]ed|automated|migrated|architected|owned|scaled|deployed|delivered|cut|drove|integrated|refactored|wrote|engineered|introduced|streamlined|mentored|managed|analy[sz]ed|trained|researched|secured|maintained|resolved|debugged)\b/i;
-const NUMBER = /\d+(\.\d+)?\s*(%|x\b|k\b|m\b|\+|ms\b|users|customers|requests|rps|qps|hours|hrs|days|weeks|lakh|crore|million)|[$₹]\s*\d|\b\d{2,}\b/i;
+  /^(built|designed|developed|led|launched|shipped|created|implemented|improved|reduced|increased|optimi[sz]ed|automated|migrated|architected|owned|scaled|deployed|delivered|cut|drove|integrated|refactored|wrote|engineered|introduced|streamlined|mentored|managed|analy[sz]ed|trained|researched|secured|maintained|resolved|debugged|added|configured|set up|containeri[sz]ed|modeled|modelled|tested|monitored|rebuilt|redesigned|accelerated|enabled|established|eliminated|consolidated|standardi[sz]ed|instrumented|collaborated|partnered|coordinated|spearheaded|boosted|lowered|saved|replaced|converted|extended|exposed|gained|contributed|supported|prototyped|piloted|documented)\b/i;
+/** Handbook bullets open with a bold summary ("Fast APIs: Added Redis…"); the verb comes after it. */
+const actionPart = (b: string) => b.replace(/^[^:]{2,60}:\s*/, "");
+const NUMBER = /\d+(\.\d+)?\s*(%|x\b|k\b|m\b|\+|ms\b|users|customers|requests|rps|qps|hours|hrs|days|weeks|lakh|crore|million)|[$₹]\s*\d|\b\d{2,}\b|\b\d+\s+(?:[a-z-]+\s+)?(?:services|microservices|endpoints|apis|pages|screens|components|modules|teams|engineers|developers|clients|environments|pipelines|integrations|dashboards|reports|tests|features|regions|databases|tables|workflows|apps|products|releases|sprints|countries|markets|languages|roles|stakeholders|partners)\b/i;
 
 export function scoreResume(
   job: { title: string; description: string },
@@ -337,7 +346,7 @@ export function scoreResume(
     .map((l) => l.replace(/^[•*-]\s*/, ""))
     .filter((l) => l.length > 15);
   const withNumbers = bullets.filter((b) => NUMBER.test(b.replace(RANGE, ""))).length;
-  const withVerbs = bullets.filter((b) => VERB.test(b)).length;
+  const withVerbs = bullets.filter((b) => VERB.test(b) || VERB.test(actionPart(b))).length;
   const impactFit = bullets.length ? 0.7 * Math.min(1, withNumbers / bullets.length / 0.5) + 0.3 * Math.min(1, withVerbs / bullets.length / 0.7) : 0.2;
 
   // ATS-readable: the basics a parser needs to find.

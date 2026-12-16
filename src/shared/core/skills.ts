@@ -154,4 +154,9 @@ export function canonicalize(userSkills: string[]): string[] {
   return [...out];
 }
 
+/** The words that count as this skill on a resume (what an ATS and our scorer match). */
+export function skillAliases(name: string): string[] {
+  return BY_NAME.get(name.toLowerCase())?.aliases ?? [name];
+}
+
 export const ALL_SKILL_NAMES = DEFS.map((d) => d.name);
