@@ -211,6 +211,13 @@ async function fillField(
     return;
   }
 
+  // "Position Location": inside the US, outside it, or both (Qualcomm, and US companies hiring
+  // abroad). No choice names your city, so it's decided by your country: outside, unless you're in
+  // the US. The wrong one brings up questions about US work permits and visas.
+  if (options?.length && !pickOption(ans.value ?? "", options)) {
+    const side = usSide(options, ctx.contact.country);
+    if (side) ans = { ...ans, value: side };
+  }
   // A required list offering one choice ("Preferred Location: Vadodara", the job's own city): that one.
   if ((f.kind === "select" || f.kind === "radio" || f.kind === "combobox") && f.required && options?.length === 1 && !pickOption(ans.value ?? "", options)) {
     ans = { ...ans, value: options[0] };
@@ -547,6 +554,18 @@ export async function put(d: Driver, f: FormField, answer: string, options: stri
     default:
       return null;
   }
+}
+
+const US = String.raw`(?:the )?(?:united states|u\.?\s?s\.?a?\.?|usa|us|america)\b`;
+const INSIDE_US = new RegExp(String.raw`\b(?:in|within|inside)\s+${US}`, "i");
+const OUTSIDE_US = new RegExp(String.raw`\b(?:outside(?: of)?|non[- ]?)\s*${US}`, "i");
+
+/** Of choices like "in the United States only" / "outside the United States only" / "both": the one for where you are. */
+export function usSide(options: string[], country: string): string | null {
+  if (!options.some((o) => OUTSIDE_US.test(o)) || !options.some((o) => INSIDE_US.test(o) && !OUTSIDE_US.test(o))) return null;
+  const inUs = /^(us|usa|u\.?s\.?a?\.?|united states( of america)?|america)$/i.test(country.trim());
+  const both = (o: string) => /\bboth\b/i.test(o) || (INSIDE_US.test(o) && OUTSIDE_US.test(o));
+  return options.find((o) => !both(o) && (inUs ? INSIDE_US.test(o) && !OUTSIDE_US.test(o) : OUTSIDE_US.test(o))) ?? null;
 }
 
 /** Click a radio button, checkbox or Yes/No button by its place in the group. */

@@ -9,7 +9,7 @@
 //   5. stops at the page whose button would submit. Submit is always yours.
 // On your Job Hunt site it only notices you pressing Autofill, so the run starts at once.
 
-import { MULTI_PAGE, normQuestion, type AutofillReport, type RunStatus } from "@/shared/autofill";
+import { decide, MULTI_PAGE, normQuestion, type AutofillReport, type RunStatus } from "@/shared/autofill";
 import { isJobBoard } from "@/shared/core/links";
 import { fillForm, refuseCookies } from "../../helper/fill";
 import { BLOCKED, CHECK_FRAME, CLOSED, HUMAN_CHECK, isForm, SUBMITTED_TEXT, SUBMITTED_URL, WORKDAY_HOST, type FormField, type PageState } from "../../helper/scan";
@@ -60,11 +60,17 @@ function fieldOf(e: Event): string | null {
   return null;
 }
 
-/** Remember what autofill left in each box on this page (a box you're changing keeps its first value). */
+/** A box whose answer can be remembered: labelled, and not a file, date or work/education entry. */
+const learnable = (f: FormField) => !!f.label && !/^\(unlabelled/.test(f.label) && f.kind !== "file" && f.kind !== "date" && !(f.inSection && f.inSection !== "other");
+
+/**
+ * Remember what autofill left in each box on this page. A box you've touched keeps the value it
+ * had before (a box you answered before autofill first looked at it counts as empty before you),
+ * so your answer still shows as yours.
+ */
 function watchPage(fields: FormField[]) {
   for (const f of fields) {
-    if (!f.label || /^\(unlabelled/.test(f.label) || f.kind === "file" || f.kind === "date" || (f.inSection && f.inSection !== "other")) continue;
-    if (watched.has(f.id) && touched.has(f.id)) continue;
+    if (!learnable(f) || touched.has(f.id)) continue;
     watched.set(f.id, { label: f.label, kind: f.kind, filled: valueOf(f) });
   }
 }
@@ -73,19 +79,37 @@ const valueOf = (f: FormField) => {
   return f.kind === "checkbox" && !f.options ? (v === "checked" ? "Yes" : "No") : v;
 };
 
-/** Read the boxes you touched; send the ones whose answer you changed. */
+/** Boxes you touched that couldn't be read just now (redrawn by the site): tries left before giving up. */
+const missing = new Map<string, number>();
+
+/**
+ * Read the boxes you touched; send the ones whose answer you changed. Any box counts: one autofill
+ * filled, one it left for you, and one that appeared later (a question your last answer revealed).
+ */
 function learn() {
   clearTimeout(learnSoon);
   if (!run || !touched.size) return;
   const now = new Map(readFields().map((f) => [f.id, f]));
   const answers: { label: string; value: string }[] = [];
   for (const id of [...touched]) {
-    const w = watched.get(id);
     const f = now.get(id);
-    if (!w || !f || notLearned.has(id)) {
+    if (!f) {
+      // The site may be redrawing it: look again a few times before letting it go.
+      const left = (missing.get(id) ?? 4) - 1;
+      if (left <= 0) {
+        touched.delete(id);
+        missing.delete(id);
+      } else missing.set(id, left);
+      continue;
+    }
+    missing.delete(id);
+    if (notLearned.has(id) || !learnable(f) || decide(f.label, { contact: run.task.contact, bank: run.task.bank, runAnswers: {}, company: run.task.job.company }).agreement) {
       touched.delete(id);
       continue;
     }
+    const w = watched.get(id) ?? { label: f.label, kind: f.kind, filled: "" };
+    watched.set(id, w);
+    w.label = f.label;
     const value = valueOf(f);
     // Not changed yet (a list still open, a box only clicked): look again next time.
     if (value === w.filled) continue;
@@ -124,6 +148,13 @@ function toast(text: string) {
 let autoNext = true;
 let busy = false;
 let sig = "";
+/** "Fill this page" (or new answers) arrived while a look was under way: run it once that look ends. */
+let pendingForce = false;
+/** Take a fresh look at the page on the next tick, even if it seems unchanged. */
+const recheck = () => {
+  sig = "";
+  dirty = true;
+};
 
 const readState = () => pages.state() as PageState;
 const readFields = () => pages.scan() as FormField[];
@@ -256,8 +287,19 @@ async function step(): Promise<boolean> {
   const key = `${location.origin}${location.pathname}::${stepName}`;
   const memo = pageMemo.get(key) ?? { handled: new Set<string>(), resume: false };
   pageMemo.set(key, memo);
+  // A box autofill filled that is empty again (the site read the resume and redrew its form, as
+  // Eightfold and Workday do, or reset a section) and that you didn't touch: fill it again.
+  for (const f of fields) {
+    const w = watched.get(f.id);
+    if (memo.handled.has(f.id) && w?.filled && !touched.has(f.id) && !valueOf(f)) memo.handled.delete(f.id);
+  }
   const result = await fillForm(d, task, { multipage, resumeDone: run.resumeDone, firstVisit, workday, handled: memo.handled, resumeHere: memo.resume });
-  if (result.uploaded) memo.resume = true;
+  if (result.uploaded) {
+    memo.resume = true;
+    // Sites that read the resume (Eightfold, Workday, Lever) refill or clear boxes a few seconds
+    // later, without a change a quick look notices: look again then, and fill what was wiped.
+    for (const ms of [5000, 12_000]) setTimeout(recheck, ms);
+  }
   for (const q of result.report.questions ?? []) if (q.field && (q.manual || q.agreement)) notLearned.add(q.field);
   watchPage(result.fields);
   if (!run) return false;
@@ -350,7 +392,11 @@ const youreBusy = () => {
 
 /** Several times a second: submitted? changed? If the page changed, take a step. */
 async function tick(force = false) {
-  if (!run || busy) return;
+  if (!run) return;
+  if (busy) {
+    if (force) pendingForce = true;
+    return;
+  }
   // The extension was reloaded: this copy is cut off, and the new one carries on.
   if (!chrome.runtime?.id) {
     run = null;
@@ -384,6 +430,10 @@ async function tick(force = false) {
     // After pressing Next the new page is looked at on the next tick; otherwise only when it changes.
     sig = moved ? "" : quickSig();
     if (moved) dirty = true;
+    if (pendingForce) {
+      pendingForce = false;
+      setTimeout(() => void tick(true), 0);
+    }
   }
 }
 
@@ -413,11 +463,19 @@ function loop() {
   // Read 2 seconds after you stop, and at once when you press a button or leave the page.
   const yours = (e: Event) => {
     if (!e.isTrusted || !run) return;
-    const id = fieldOf(e);
-    if (!id || !watched.has(id)) return;
-    touched.add(id);
+    // A box autofill hasn't read yet (it appeared after the last look) has no mark: read the page,
+    // which marks it, then find it again.
+    let id = fieldOf(e);
+    if (!id && e.type !== "keydown" && (e.composedPath()[0] as Element | null)?.closest?.("input, textarea, select, [role=combobox], [role=radio], [role=checkbox], label")) {
+      readFields();
+      id = fieldOf(e);
+    }
+    if (id) touched.add(id);
+    // A choice clicked in a dropdown's list belongs to no box (the list sits elsewhere on the
+    // page), and the box shows it a moment later: look again shortly after any of your actions.
+    if (!touched.size) return;
     clearTimeout(learnSoon);
-    learnSoon = setTimeout(learn, 2000);
+    learnSoon = setTimeout(learn, 1500);
   };
   for (const type of ["input", "change", "pointerdown", "keydown"]) document.addEventListener(type, yours, true);
   // Any real typing or clicking in the form, so autofill waits while you're at it.
@@ -431,8 +489,14 @@ function loop() {
   document.addEventListener(
     "click",
     (e) => {
+      if (!e.isTrusted) return;
       const t = e.target as Element | null;
-      if (t?.closest?.("button, [role=button], input[type=submit], a")) learn();
+      // A button that may leave the page (Next, Submit): read now, before it goes. A choice in a
+      // dropdown is a button too, and its box changes only after this click: the timer set above
+      // reads it again in a moment.
+      if (!t?.closest?.("button, [role=button], [role=option], input[type=submit], a")) return;
+      learn();
+      if (touched.size) learnSoon = setTimeout(learn, 1500);
     },
     true,
   );
@@ -459,6 +523,10 @@ async function main() {
       return;
     }
     run = m.run;
+    // "Fill this page" pressed again, or new answers from Job Hunt: every box on the page is looked
+    // at again (boxes holding something, yours included, are still left alone).
+    for (const memo of pageMemo.values()) memo.handled.clear();
+    lastSaid = { text: "", at: 0 };
     loop();
     void tick(true);
   });

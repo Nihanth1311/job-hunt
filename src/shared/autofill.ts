@@ -463,6 +463,24 @@ function citizenOf(c: Ctx): Answer {
   return yourPlaces(c).some((p) => words.includes(` ${p} `)) ? "Yes" : "No";
 }
 
+/** Countries forms ask about by name, as normQuestion writes them ("U.S." → "u s"). */
+const NAMED_COUNTRY =
+  /^(?:the )?(us|u s|usa|u s a|united states(?: of america)?|america|canada|uk|u k|united kingdom|great britain|britain|england|ireland|eu|european union|europe|germany|france|netherlands|australia|new zealand|singapore|japan|china|uae|united arab emirates|dubai|israel|switzerland|poland|spain|italy|sweden|mexico|brazil|india)\b/;
+
+/**
+ * Work authorisation or sponsorship for a country the question names ("authorized to work in the
+ * US?", "require sponsorship to work in Canada?"). Your saved answers are about your own country,
+ * so for another one: not authorised, and you would need sponsorship. Null when no country is named.
+ */
+function workInCountry(c: Ctx, kind: "authorized" | "sponsorship"): Answer {
+  const m = c.text.match(/\bwork (?:in|within|for) (.+)$/);
+  const country = m?.[1].match(NAMED_COUNTRY)?.[1];
+  if (!country) return null;
+  const mine = yourPlaces(c).some((p) => ` ${country} `.includes(` ${p} `) || ` ${p} `.includes(` ${country} `));
+  if (mine) return answerOf(c.fields, kind === "authorized" ? "workAuthorization" : "needsSponsorship") ?? null;
+  return kind === "authorized" ? "No" : "Yes";
+}
+
 /** "Do you have 4+ years of … experience?": Yes when your years reach it, else No. */
 function enoughYears(c: Ctx): Answer {
   const need = Number(c.text.match(/(\d+(?:\.\d+)?)\s*\+?\s*(?:or more )?years?/)?.[1]);
@@ -586,8 +604,13 @@ const RULES: Rule[] = [
   B(/laptop|own (device|computer|system)|internet (connection|connectivity)|broadband|wi ?fi\b|work from home set ?up/, "remoteSetup"),
   B(/\b(salary|compensation|pay)( range| band)?\b.{0,120}\baligns?\b.{0,30}\bexpectations?|\b(comfortable|okay|ok|fine|happy|agree|acceptable|align)\b.{0,40}\b(salary|compensation|pay|ctc)\b|\b(salary|compensation|pay|ctc) (range|band|bracket)\b.{0,60}\b(acceptable|comfortable|ok with|okay with|fine with|work for you|align with)\b/, "salaryRangeOk"),
   B(/how soon|join us|joining (time|date|period)|when can you join|available to (join|start) \(?in (days|weeks)|days to join|join(ing)? in (how many )?days/, "noticePeriod"),
-  B(/sponsor/, "needsSponsorship"),
-  B(/^work authori[sz]ation$|authori[sz]ed to work|legally (eligible|authori[sz]ed|able)|entitled to work|right to work|work permit|eligible to work/, "workAuthorization"),
+  // A country named: compared with yours (your saved answers are for your own country).
+  { re: /sponsor/, from: "bank", pick: (c) => workInCountry(c, "sponsorship") ?? (answerOf(c.fields, "needsSponsorship") || null) },
+  {
+    re: /^work authori[sz]ation$|authori[sz]ed to work|legally (eligible|authori[sz]ed|able)|entitled to work|right to work|work permit|eligible to work/,
+    from: "bank",
+    pick: (c) => workInCountry(c, "authorized") ?? (answerOf(c.fields, "workAuthorization") || null),
+  },
   B(/relocat/, "willingToRelocate"),
   B(/\btravel/, "travel"),
   B(/preferred (work |job )?locations?|location preference|which (cities|city|locations?) .{0,30}(prefer|work|open)/, "preferredLocations"),
