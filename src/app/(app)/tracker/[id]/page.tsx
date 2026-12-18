@@ -26,6 +26,12 @@ export default async function ApplicationPage({ params }: PageProps<"/tracker/[i
           <span className="flex flex-wrap items-center gap-2">
             {app.title}
             <TrackBadge track={app.track} />
+            {/* The job's page here (description, match, resumes, autofill): kept while you're tracking it. */}
+            {job && (
+              <Link href={`/jobs/${job.id}`} className="inline-flex items-center gap-1 text-accent hover:underline">
+                Job details <Icon name="arrowRight" className="size-3.5" />
+              </Link>
+            )}
             {app.url && (
               <a href={app.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-accent hover:underline">
                 Job posting <Icon name="external" className="size-3.5" />

@@ -213,10 +213,21 @@ async function loadResume(): Promise<File> {
   return resumeFile;
 }
 
+/** This page is a frame inside another (iCIMS, a careers site with an embedded form). */
+const inFrame = window !== window.top;
+/** A frame big enough to hold an application form. */
+const formFrame = () =>
+  [...document.querySelectorAll("iframe")].some((f) => {
+    const r = f.getBoundingClientRect();
+    return r.width >= 320 && r.height >= 240 && !CHECK_FRAME.test(f.src);
+  });
+
 /** One look at the page: wait, press Apply, or fill and move on. Returns true when it pressed Next and the page changed. */
 async function step(): Promise<boolean> {
   if (!run) return false;
   const task = run.task;
+  // A frame inside a job board (LinkedIn's own frames): hands off, as on the board itself.
+  if (inFrame && [...(location.ancestorOrigins ?? [])].some((o) => isJobBoard(o))) return false;
   // A job board (LinkedIn, Naukri, Shine…): their terms forbid automating them, so nothing here is
   // pressed or filled, not even a cookie banner (nor LinkedIn's Easy Apply). You press Apply; the
   // company's site it opens is filled as usual.
@@ -228,9 +239,15 @@ async function step(): Promise<boolean> {
     return false;
   }
   const d = domDriver(task.resume?.fileName ?? null, loadResume);
-  await refuseCookies(d);
   const s = readState();
   let fields = readFields();
+  // A frame (ads, chat, maps, the page's own widgets) acts only when it holds the form or a
+  // sign-in: it never presses Apply or answers a cookie banner, and says nothing otherwise.
+  if (inFrame && !s.gate && !isForm(fields)) return false;
+  if (!inFrame) {
+    await refuseCookies(d);
+    fields = readFields();
+  }
 
   if (s.gate) {
     await say("waiting", "Sign in, or create your account, on this page. Autofill never types passwords or codes; it fills the form once you're in.");
@@ -256,6 +273,8 @@ async function step(): Promise<boolean> {
 
   const workday = WORKDAY_HOST.test(location.href);
   if (!isForm(fields) && !(workday && (pages.adds() as string[]).length)) {
+    // Apply was pressed and the form opened in a frame here: that frame has it. Never press again.
+    if (run.starts > 0 && formFrame()) return false;
     // The job's own page: press its Apply. On Workday at any point (its start screens); elsewhere
     // only before any form page was filled, so an "Apply" that sends the application is never pressed.
     if ((workday || !run.pages.length) && run.starts < MAX_STARTS) {
@@ -276,6 +295,8 @@ async function step(): Promise<boolean> {
       await say("review", `All pages are filled. Check everything (Back takes you through the pages), then press ${next.text || "Submit"} yourself.`);
       return false;
     }
+    // The form is in a frame on this page: that frame fills it and reports.
+    if (formFrame()) return false;
     await say("waiting", "Waiting for the application form on this page. If there's an Apply button, press it; filling starts by itself.");
     return false;
   }

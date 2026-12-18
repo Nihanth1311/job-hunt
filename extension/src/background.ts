@@ -161,7 +161,7 @@ const MAX_STARTS_HERE = 99;
  * was installed or reloaded. The page script ignores a second start.
  */
 async function inject(tabId: number) {
-  await chrome.scripting.executeScript({ target: { tabId }, files: ["content.js"] }).catch(() => {});
+  await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, files: ["content.js"] }).catch(() => {});
 }
 
 /**
@@ -175,9 +175,24 @@ async function fillTab(tabId: number): Promise<string> {
     await chrome.tabs.sendMessage(tabId, { type: "task", run } satisfies ToTab).catch(() => {});
     return "Filling this page.";
   }
+  // No autofill for this tab yet: Job Hunt finds the job this page belongs to (or adds it), picks
+  // its resume and starts one, which fills this tab.
   await chrome.storage.session.set({ adopt: { tabId, at: Date.now() } });
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  const res = await call(
+    "/api/helper/fill-page",
+    { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: tab?.url ?? "", title: tab?.title ?? "" }) },
+    120_000,
+  ).catch((e: unknown) => (e instanceof Unlinked ? e : null));
+  if (res instanceof Unlinked) return res.message;
+  const out = res ? ((await res.json().catch(() => null)) as { added?: boolean; error?: string } | null) : null;
+  if (!res || !out) return "Couldn't reach Job Hunt (a sleeping server can take a minute). Try again shortly.";
+  if (out.error || !res.ok) {
+    await chrome.storage.session.remove("adopt");
+    return out.error ?? `Job Hunt answered ${res.status}.`;
+  }
   pollSoon();
-  return "Now press Autofill (or Carry on) on this job in Job Hunt: that run fills this page instead of opening a new tab.";
+  return out.added ? "Added this job to Job Hunt and started filling this page." : "Filling this page for its job in Job Hunt.";
 }
 
 /** Stop tracking a run; close its tab when it was cancelled on the site. */
