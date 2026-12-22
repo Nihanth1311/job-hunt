@@ -1,4 +1,5 @@
 import "server-only";
+import { sql } from "drizzle-orm";
 import type { RawJob } from "@/shared/core/analyze";
 import { getDb, schema } from "../../../db";
 import { getPreferences, getState, GLOBAL, setState } from "../../../services/settings";
@@ -99,8 +100,17 @@ export const companies: JobSource = {
     if (!list.length) return [];
     const db = await getDb();
     // Jobs already in the shared pool don't need their pages fetched again.
-    const have = new Set((await db.select({ key: schema.rawJobs.sourceKey }).from(schema.rawJobs)).map((r) => r.key));
-    const known = (source: string, externalId: string) => have.has(`${source}:${externalId}`);
+    // One saved with only part of its description is read again, in case the full text is there now.
+    const pool = await db
+      .select({ key: schema.rawJobs.sourceKey, preview: sql<boolean>`coalesce((${schema.rawJobs.data}->>'descriptionIsPreview')::boolean, false)` })
+      .from(schema.rawJobs);
+    const have = new Map(pool.map((r) => [r.key, r.preview ? "preview" : "full"]));
+    const known = (source: string, externalId: string) => have.get(`${source}:${externalId}`) === "full";
+    /** New to the pool, or the full text of a job the pool has only a preview of. */
+    const adds = (j: RawJob) => {
+      const saved = have.get(`${j.source}:${j.externalId}`);
+      return !saved || (saved === "preview" && !j.descriptionIsPreview);
+    };
 
     const health = await getCompanyHealth();
     const at = new Date().toISOString();
@@ -110,7 +120,7 @@ export const companies: JobSource = {
     const read = async (company: Company) => {
       const raw = await READERS[company.platform]({ company, known });
       const jobs = raw
-        .filter((j) => (isRecent(j.postedAt) || (!j.postedAt && UNDATED.has(company.platform))) && TECH_TITLE.test(j.title) && !known(j.source, j.externalId))
+        .filter((j) => (isRecent(j.postedAt) || (!j.postedAt && UNDATED.has(company.platform))) && TECH_TITLE.test(j.title) && adds(j))
         .map((j) => ({ ...j, companyId: company.id }));
       // Saved company by company: a deploy or restart halfway loses only the companies not read yet.
       await save?.(jobs);

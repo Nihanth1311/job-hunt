@@ -115,6 +115,21 @@ export function ProfileForm({ profile }: { profile: Profile }) {
       </Card>
 
       <Card className="p-5">
+        <SectionHead icon="document">What you did in each role</SectionHead>
+        <p className="mb-4 mt-1 text-xs text-muted">
+          Rough notes, one line per piece of work, however small. Claude turns the ones that match each job into resume bullets. Add the
+          tool, what you did with it and any number you know.
+        </p>
+        <textarea
+          aria-label="What you did in each role"
+          className="field min-h-48 text-sm leading-relaxed"
+          value={p.workNotes}
+          onChange={set("workNotes")}
+          placeholder={"Acme (full time)\nFrontend: built the reports screens in React, about 8 screens\nBackend: added 5 REST APIs, fixed a slow query\nDevOps: updated the Dockerfile, fixed a failing pipeline, deployed to staging\n\nAcme (internship)\n…"}
+        />
+      </Card>
+
+      <Card className="p-5">
         <SectionHead icon="chat">Claude</SectionHead>
         <div className="mt-3 grid gap-3 md:grid-cols-2">
           <div>

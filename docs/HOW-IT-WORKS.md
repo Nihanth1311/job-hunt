@@ -828,6 +828,17 @@ job"), not companies, because every invited user shares this prompt.
 **Lesson:** a rule like "only describe real work" can quietly defeat the goal (passing the
 screen). Check what each rule costs, and keep the trade-off visible to the person taking the risk.
 
+
+### Tailoring: bullets come from what you did
+**Problem:** the rule above made Claude write bullets for tools you may never have used, and name every
+job skill in the current role. The resumes read as generic lists of tools and could not be defended
+in an interview.
+**Change:** Profile has a **What you did in each role** box (`workNotes`). The prompt finds everything
+there, on the resume and in the skills list that matches the job, leads each role with it, and frames
+it as strongly as it honestly can. A full-time job proves skills, the internship before it shows range,
+and other internships stay at exposure level. A must-have with no evidence is listed under "Gaps to
+close", with a question to jog your memory and a small real task that would earn it.
+
 ### Resume score: rated like an ATS and a recruiter
 **What:** on a job's page, a resume gets a score (0-100) as you paste it, with the breakdown,
 the must-have skills colour-coded, your experience against the job's, and recruiter-style tips.
@@ -1226,7 +1237,10 @@ Netflix), and one each for Apple, IBM, D. E. Shaw and Atlassian. New sector: Tra
   Atlassian states none. Their jobs are kept with no date, so cards say "seen 2d ago". Apple's
   always-open pools, dated today every day, are left out. Phenom uses the earlier of "posted" and
   "first listed", because some companies move the first one when they refresh an ad.
-- **IBM** gives only the start of each description, so its jobs say the requirements aren't visible.
+- **Full descriptions.** IBM's search gives the whole posting (`body`), and each Atlassian job's own page
+  has its text, so both are read in full. At first only a preview was saved, and those cards asked
+  you to "Check on Google Jobs". Any job the pool has only a preview of is read again at each fetch,
+  and the full text replaces it in the pool and in everyone's feed, with the fit checked again.
 - **Speed and memory.** Companies are read in lanes (`LANES` in `companies/index.ts`): four at a time on
   Workday and two on Eightfold, whose sites share a rate limit; two at a time on Greenhouse, Lever and
   Ashby, whose boards send every job in the world with its full text and could fill the free server's

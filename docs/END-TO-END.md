@@ -126,7 +126,8 @@ traffic for the same data. So careers sites are read **once for everyone** into 
    means left out, except D. E. Shaw and Atlassian, which never give one: those show "seen 2d ago".
 4. As each company is read, insert its jobs into `raw_jobs` in chunks of 100 (so a fetch cut off by
    a deploy keeps what it had). Each row has a key `source:externalId`; `ON CONFLICT
-   DO NOTHING` means a job that's already in the pool is silently skipped.
+   DO UPDATE … WHERE` replaces a job already in the pool only if the pool had just a preview of its
+   description and this is the full one; otherwise it is skipped.
 5. Log the run in `fetch_runs` (started, finished, how many, or the error).
 
 Only one pool refresh runs at a time, even if three people's fetches start together.

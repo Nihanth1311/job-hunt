@@ -73,6 +73,7 @@ export function sanitizeProfile(input: unknown): Profile {
     skills,
     masterResume: cleanText(p.masterResume, 60_000),
     claudeNotes: cleanText(p.claudeNotes, 20_000),
+    workNotes: cleanText(p.workNotes, 20_000),
     resumeFacts: cleanText(p.resumeFacts, 10_000),
     // Only ever a page on claude.ai (the "Open Claude" buttons open this address).
     claudeUrl: /^https:\/\/claude\.ai\//.test(claudeUrl) ? claudeUrl : DEFAULT_PROFILE.claudeUrl,

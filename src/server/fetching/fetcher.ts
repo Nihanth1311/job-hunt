@@ -192,9 +192,14 @@ export function refreshPool(force = false, maxAgeHours = POOL_HOURS): Promise<So
   return g.__jobHuntPool;
 }
 
-/** Add jobs to raw_jobs, 100 at a time. The key is "<source>:<id>", so a job already in the pool is left as it is. */
-async function saveToPool(raw: RawJob[]): Promise<void> {
+/**
+ * Add jobs to raw_jobs, 100 at a time. The key is "<source>:<id>", so a job already in
+ * the pool is left as it is, unless the pool has only a preview of its description and this is the full one.
+ */
+async function saveToPool(found: RawJob[]): Promise<void> {
   const db = await getDb();
+  // Postgres refuses to update the same row twice in one statement, so each key goes in once.
+  const raw = [...new Map(found.map((r) => [`${r.source}:${r.externalId}`, r])).values()];
   for (let i = 0; i < raw.length; i += 100) {
     await db
       .insert(schema.rawJobs)
@@ -206,7 +211,12 @@ async function saveToPool(raw: RawJob[]): Promise<void> {
           postedAt: r.postedAt,
         })),
       )
-      .onConflictDoNothing();
+      .onConflictDoUpdate({
+        target: schema.rawJobs.sourceKey,
+        // A new fetched_at makes everyone's next fill pick up the full text.
+        set: { data: sql`excluded.data`, fetchedAt: sql`now()` },
+        setWhere: sql`${schema.rawJobs.data}->>'descriptionIsPreview' = 'true' and excluded.data->>'descriptionIsPreview' is distinct from 'true'`,
+      });
   }
 }
 
@@ -266,15 +276,19 @@ export async function fillFromPool(userId: string, opts: { companies?: string[] 
   });
   // Which of these does this person already have? Ask about these ids only, not their whole feed.
   const ids = candidates.map((raw) => jobId(userId, raw.source, raw.externalId));
-  const have = new Set<string>();
+  const have = new Map<string, boolean>(); // id → is their copy only a preview?
   for (let i = 0; i < ids.length; i += 500) {
     const rows = await db
-      .select({ id: schema.jobs.id })
+      .select({ id: schema.jobs.id, preview: schema.jobs.descriptionIsPreview })
       .from(schema.jobs)
       .where(and(eq(schema.jobs.userId, userId), inArray(schema.jobs.id, ids.slice(i, i + 500))));
-    rows.forEach((r) => have.add(r.id));
+    rows.forEach((r) => have.set(r.id, r.preview));
   }
-  const fresh = candidates.filter((raw) => !have.has(jobId(userId, raw.source, raw.externalId)));
+  // New to them, or the full text of a job they have only a preview of (insertJobs swaps it in and re-checks the fit).
+  const fresh = candidates.filter((raw) => {
+    const preview = have.get(jobId(userId, raw.source, raw.externalId));
+    return preview === undefined || (preview && !raw.descriptionIsPreview);
+  });
   const inserted = await insertJobs(userId, fresh.map((raw) => toNewJob(userId, raw, profile, prefs)));
   if (!opts.companies) await setState(userId, "poolFilledAt", startedAt.toISOString());
   return inserted;

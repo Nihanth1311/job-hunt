@@ -106,6 +106,8 @@ export interface Profile {
   masterResume: string;
   /** Private context for Claude only. Never shown on any resume. */
   claudeNotes: string;
+  /** Rough notes on what you did in each role: the evidence resume bullets are written from. */
+  workNotes: string;
   /** Facts every resume must get exactly right (roles and dates): they override any resume text. */
   resumeFacts: string;
   /** Where the "Open Claude" buttons go: a Claude Project link or claude.ai/new. */
@@ -140,6 +142,7 @@ export const DEFAULT_PROFILE: Profile = {
   skills: { frontend: [], backend: [], devops: [], data: [], security: [], other: [] },
   masterResume: "",
   claudeNotes: "",
+  workNotes: "",
   resumeFacts: "",
   claudeUrl: "https://claude.ai/new",
 };

@@ -5,8 +5,8 @@ import { DETAIL_LIMIT, getJson, getText, inBatches, isRecent, pause, postJson, T
 
 // Employers with a careers site of their own (like Amazon and Google in bigtech.ts), one reader each.
 
-/** The value of a JSON array that starts at `from` in a page's text: reads to its matching "]". */
-function jsonArrayAt(text: string, from: number): unknown[] {
+/** The JSON array or object that starts at `from` in a page's text: reads to its matching bracket. */
+function jsonAt(text: string, from: number): unknown {
   let depth = 0;
   let quoted = false;
   for (let i = from; i < text.length; i++) {
@@ -15,11 +15,14 @@ function jsonArrayAt(text: string, from: number): unknown[] {
       if (ch === "\\") i++;
       else if (ch === '"') quoted = false;
     } else if (ch === '"') quoted = true;
-    else if (ch === "[") depth++;
-    else if (ch === "]" && --depth === 0) return JSON.parse(text.slice(from, i + 1)) as unknown[];
+    else if (ch === "[" || ch === "{") depth++;
+    else if ((ch === "]" || ch === "}") && --depth === 0) return JSON.parse(text.slice(from, i + 1));
   }
-  throw new Error("the page's job list is cut off");
+  throw new Error("the page's data is cut off");
 }
+
+/** A description at least this long is the real one, not a preview (insertJobs swaps previews out by the same length). */
+const FULL_TEXT = 600;
 
 // ---------- Apple (jobs.apple.com) ----------
 
@@ -95,6 +98,8 @@ interface IbmHit {
     title: string;
     url: string;
     description?: string;
+    /** The whole posting as plain text. */
+    body?: string;
     dcdate?: string;
     /** Work type (Hybrid, Remote…) and place ("Bangalore, IN"). */
     field_keyword_17?: string;
@@ -102,7 +107,7 @@ interface IbmHit {
   };
 }
 
-/** India roles, newest first. IBM's search gives only the start of each description, so these are marked as previews. */
+/** India roles, newest first, with the full text from IBM's search (its job pages turn away automated reading). */
 export const readIbm: Reader = async ({ company }) => {
   const jobs: RawJob[] = [];
   for (let from = 0; from < 500; from += 100) {
@@ -116,7 +121,7 @@ export const readIbm: Reader = async ({ company }) => {
       sort: [{ dcdate: "desc" }],
       lang: "zz",
       localeSelector: {},
-      _source: ["title", "url", "description", "dcdate", "field_keyword_17", "field_keyword_19"],
+      _source: ["title", "url", "description", "body", "dcdate", "field_keyword_17", "field_keyword_19"],
     });
     const list = data.hits?.hits ?? [];
     if (!from && !list.length) throw new Error("IBM's search returned no jobs");
@@ -124,6 +129,8 @@ export const readIbm: Reader = async ({ company }) => {
       const postedAt = new Date(j.dcdate ?? NaN);
       const id = j.url.match(/jobId=(\d+)/)?.[1];
       if (!id || !isRecent(postedAt)) continue;
+      const body = htmlToText(j.body ?? "");
+      const full = body.length > FULL_TEXT;
       const place = (j.field_keyword_19 ?? "").replace(/,\s*IN$/, "");
       jobs.push({
         source: "ibm",
@@ -134,8 +141,8 @@ export const readIbm: Reader = async ({ company }) => {
         isRemote: /remote/i.test(j.field_keyword_17 ?? ""),
         url: j.url,
         companyUrl: j.url,
-        description: htmlToText(j.description ?? ""),
-        descriptionIsPreview: true,
+        description: full ? body : htmlToText(j.description ?? ""),
+        descriptionIsPreview: !full,
         postedAt,
       });
     }
@@ -198,12 +205,41 @@ interface AtlassianJob {
   fields: { id: string; title: string; category?: string; locations?: string[] };
 }
 
-/** Every open role in India, from the data inside the listing page: title and place only, with no date and no description. */
-export const readAtlassian: Reader = async ({ company }) => {
+interface RichText {
+  nodeType: string;
+  value?: string;
+  content?: RichText[];
+}
+
+/** Atlassian's rich text as plain text: one line per paragraph, heading or list item. */
+const richText = (n: RichText): string =>
+  n.nodeType === "text"
+    ? (n.value ?? "")
+    : (n.content ?? []).map(richText).join("") + (/^(paragraph|heading)/.test(n.nodeType) ? "\n" : "");
+
+/** The description on one job's page: the text blocks that follow the job's heading. Empty if the layout changed. */
+async function atlassianDescription(url: string): Promise<string> {
+  const html = await getText(url);
+  const start = html.indexOf('"jobPostingSubheading"');
+  if (start < 0) return "";
+  const blocks = new Set<string>();
+  for (const m of html.slice(start).matchAll(/"type":"bodyContent","parameters":\{"body":\{"type":"json","value":(?=\{)/g)) {
+    const text = richText(jsonAt(html, start + m.index + m[0].length) as RichText).trim();
+    if (text) blocks.add(text);
+  }
+  return [...blocks].join("\n\n");
+}
+
+/**
+ * Every open role in India, from the data inside the listing page (title and place, no date), with
+ * the description from each tech role's own page. A page that can't be read leaves that job a
+ * preview, and the next fetch tries it again.
+ */
+export const readAtlassian: Reader = async ({ company, known }) => {
   const html = await getText("https://www.atlassian.com/company/careers/all-jobs");
   const start = html.indexOf('"value":[', html.indexOf('"careersGallery"'));
   if (!html.includes('"careersGallery"') || start < 0) throw new Error("couldn't read Atlassian's jobs page (its layout may have changed)");
-  return (jsonArrayAt(html, start + '"value":'.length) as AtlassianJob[]).flatMap(({ fields: j }): RawJob[] => {
+  const jobs = (jsonAt(html, start + '"value":'.length) as AtlassianJob[]).flatMap(({ fields: j }): RawJob[] => {
     const places = (j.locations ?? []).filter((l) => /india/i.test(l));
     if (!places.length) return [];
     const url = `https://www.atlassian.com/company/careers/details/${j.id}`;
@@ -223,6 +259,12 @@ export const readAtlassian: Reader = async ({ company }) => {
       },
     ];
   });
+  const wanted = jobs.filter((j) => TECH_TITLE.test(j.title) && !known(j.source, j.externalId)).slice(0, DETAIL_LIMIT);
+  await inBatches(wanted, 3, async (j) => {
+    const text = await atlassianDescription(j.url);
+    if (text.length > FULL_TEXT) Object.assign(j, { description: text, descriptionIsPreview: false });
+  });
+  return jobs;
 };
 
 // ---------- HSBC and Netflix (an older Eightfold site) ----------

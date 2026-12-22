@@ -209,8 +209,8 @@ export function TailorResume({
                 whatever would get skipped.
               </li>
               <li>
-                <b className="text-ink">Build before you apply:</b> job skills you haven&apos;t used yet (say, Azure) go into your personal
-                projects, with a short list of exactly what to build first (usually a few hours each) so every line is true.
+                <b className="text-ink">Gaps to close:</b> job skills it found no evidence of, with a question to jog your memory and the
+                quickest real way to earn each one. The more you write in Profile → What you did in each role, the fewer there are.
               </li>
               <li>
                 <b className="text-ink">Final resume</b> in LaTeX, with the score before and after.
