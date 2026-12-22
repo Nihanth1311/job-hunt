@@ -94,7 +94,7 @@ export const companies: JobSource = {
   label: "Company careers sites",
   scope: "shared",
   configured: () => true,
-  async fetch() {
+  async fetch({ save }) {
     const list = await followedByAnyone();
     if (!list.length) return [];
     const db = await getDb();
@@ -109,9 +109,12 @@ export const companies: JobSource = {
     // "fulfilled" or "rejected".
     const read = async (company: Company) => {
       const raw = await READERS[company.platform]({ company, known });
-      return raw
+      const jobs = raw
         .filter((j) => (isRecent(j.postedAt) || (!j.postedAt && UNDATED.has(company.platform))) && TECH_TITLE.test(j.title) && !known(j.source, j.externalId))
         .map((j) => ({ ...j, companyId: company.id }));
+      // Saved company by company: a deploy or restart halfway loses only the companies not read yet.
+      await save?.(jobs);
+      return jobs;
     };
     const lanes = new Map<number, Company[]>();
     for (const co of list) {

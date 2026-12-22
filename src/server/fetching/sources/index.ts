@@ -14,6 +14,8 @@ export interface SourceContext {
   prefs: Preferences;
   /** When this source last ran successfully, if ever. */
   lastRun: Date | null;
+  /** Shared sources only: put jobs in the pool. Called as they are read, so a fetch that is cut off keeps what it had. */
+  save?(jobs: RawJob[]): Promise<void>;
 }
 
 /**

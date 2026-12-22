@@ -124,7 +124,8 @@ traffic for the same data. So careers sites are read **once for everyone** into 
    url, description, posting date…).
 3. Filters at the door: **India only, tech titles only, posted in the last 30 days**. No posting date
    means left out, except D. E. Shaw and Atlassian, which never give one: those show "seen 2d ago".
-4. Insert into `raw_jobs` in chunks of 100. Each row has a key `source:externalId`; `ON CONFLICT
+4. As each company is read, insert its jobs into `raw_jobs` in chunks of 100 (so a fetch cut off by
+   a deploy keeps what it had). Each row has a key `source:externalId`; `ON CONFLICT
    DO NOTHING` means a job that's already in the pool is silently skipped.
 5. Log the run in `fetch_runs` (started, finished, how many, or the error).
 

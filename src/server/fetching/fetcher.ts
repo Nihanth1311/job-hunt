@@ -1,7 +1,7 @@
 import "server-only";
 import type { FetchStatus, FetchSummary, ManualFetchResult, SourceResult } from "@/shared/types";
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
 import type { RawJob } from "@/shared/core/analyze";
 import { salaryLabel } from "@/shared/core/classify";
 import { getDb, schema } from "../db";
@@ -135,13 +135,26 @@ function unlessStopped<T>(work: Promise<T>, signal: AbortSignal): Promise<T | nu
 
 export const isFetching = (userId: string) => g.__jobHuntFetching!.has(userId);
 
-/** When this source last finished without an error for this person ("" = the shared pool), from the fetch_runs log. */
+/**
+ * When this source last ran without an error for this person ("" = the shared pool), from the
+ * fetch_runs log. For the shared pool only a run that finished counts: one cut off by a restart or a
+ * deploy has no error and no end time, and counting it made the next fetches skip the company sites
+ * ("checked recently"). A person's own sources still count it, because a cut-off Google Jobs run has
+ * already used up its monthly requests.
+ */
 async function lastSuccess(userId: string, source: string): Promise<Date | null> {
   const db = await getDb();
   const [row] = await db
     .select({ at: schema.fetchRuns.startedAt })
     .from(schema.fetchRuns)
-    .where(and(eq(schema.fetchRuns.userId, userId), eq(schema.fetchRuns.source, source), isNull(schema.fetchRuns.error)))
+    .where(
+      and(
+        eq(schema.fetchRuns.userId, userId),
+        eq(schema.fetchRuns.source, source),
+        isNull(schema.fetchRuns.error),
+        userId === GLOBAL ? isNotNull(schema.fetchRuns.finishedAt) : undefined,
+      ),
+    )
     .orderBy(desc(schema.fetchRuns.startedAt))
     .limit(1);
   return row?.at ?? null;
@@ -179,8 +192,25 @@ export function refreshPool(force = false, maxAgeHours = POOL_HOURS): Promise<So
   return g.__jobHuntPool;
 }
 
-async function doRefreshPool(force: boolean, maxAgeHours: number): Promise<SourceResult[]> {
+/** Add jobs to raw_jobs, 100 at a time. The key is "<source>:<id>", so a job already in the pool is left as it is. */
+async function saveToPool(raw: RawJob[]): Promise<void> {
   const db = await getDb();
+  for (let i = 0; i < raw.length; i += 100) {
+    await db
+      .insert(schema.rawJobs)
+      .values(
+        raw.slice(i, i + 100).map((r) => ({
+          sourceKey: `${r.source}:${r.externalId}`,
+          companyId: r.companyId ?? null,
+          data: r,
+          postedAt: r.postedAt,
+        })),
+      )
+      .onConflictDoNothing();
+  }
+}
+
+async function doRefreshPool(force: boolean, maxAgeHours: number): Promise<SourceResult[]> {
   const results: SourceResult[] = [];
   for (const source of SOURCES.filter((s) => s.scope === "shared")) {
     const last = await lastSuccess(GLOBAL, source.id);
@@ -191,21 +221,7 @@ async function doRefreshPool(force: boolean, maxAgeHours: number): Promise<Sourc
     }
     results.push(
       await logged(GLOBAL, source, async () => {
-        const raw = await source.fetch({ userId: GLOBAL, secrets: {}, prefs: await getPreferences(GLOBAL), lastRun: last });
-        // Save to raw_jobs 100 at a time. The key is "<source>:<id>", so a job already in the pool is left as it is.
-        for (let i = 0; i < raw.length; i += 100) {
-          await db
-            .insert(schema.rawJobs)
-            .values(
-              raw.slice(i, i + 100).map((r) => ({
-                sourceKey: `${r.source}:${r.externalId}`,
-                companyId: r.companyId ?? null,
-                data: r,
-                postedAt: r.postedAt,
-              })),
-            )
-            .onConflictDoNothing();
-        }
+        const raw = await source.fetch({ userId: GLOBAL, secrets: {}, prefs: await getPreferences(GLOBAL), lastRun: last, save: saveToPool });
         return { fetched: raw.length, inserted: raw.length };
       }),
     );

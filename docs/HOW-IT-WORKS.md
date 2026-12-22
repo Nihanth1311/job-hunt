@@ -1233,3 +1233,12 @@ Netflix), and one each for Apple, IBM, D. E. Shaw and Atlassian. New sector: Tra
   512 MB; four at a time for the rest. A slow site no longer holds up the others.
 - **Not included:** Meta, Uber, LinkedIn, Flipkart and AMD. Their sites turn away automated reading or
   need a login for it. Google Jobs still finds their postings.
+
+### "No new jobs" after a deploy cut a fetch off
+**Problem:** a push restarts the server. A company check running at that moment was lost completely,
+because jobs were saved only after every company had been read. Its row in `fetch_runs` had no error,
+so it also counted as a success, and the next fetches skipped the company sites ("Shared list checked
+recently") and found nothing.
+**Fix:** a shared check counts only if it finished, and each company's jobs are saved as soon as that
+company is read. Reproduced by killing a fetch halfway: before, 0 jobs then 0 new; after, the jobs
+read so far were kept and the next fetch read the rest.
