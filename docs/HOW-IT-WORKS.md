@@ -1304,3 +1304,15 @@ summary under 6 words, a past-tense verb and a number in digits; Step 3 checks e
 the Skills list on its own. The base-resume prompt gets the same bullet rules.
 **Tested:** a resume written to these rules for a backend job scored 99, with every must-have
 shown in the current job and no tips left.
+
+### Tailored resumes get flagship projects built for the job
+**Problem:** Projects only reused your existing ones, with small add-ons for missing skills, so
+they rarely caught a recruiter's eye for a particular job.
+**Change** ([prompts.ts](../src/shared/core/prompts.ts), Step 2 "PROJECTS THAT GET THE CALL"): for
+each job Claude designs 1-2 new flagship projects in the company's domain (a fraud-scoring API for a
+card company), using the job's must-have stack end to end, deployed with CI/CD, tests and
+monitoring, with results you measure once built, and buildable in 1-2 weeks on free tiers. It keeps
+at most one existing project. Each links to the GitHub repository you'll create under that name.
+Step 3 gives a **project build plan**: features in order with days, dataset, free hosting, how to
+measure each number, and the 3 interview questions to prepare. The LaTeX's top comment lists
+"Projects to build".
