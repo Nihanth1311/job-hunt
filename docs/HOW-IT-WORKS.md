@@ -479,8 +479,8 @@ headline under 10 words and a summary under 50. Sections titled Skills ("Categor
 Work Experience ("Company, Location | Title | MM/YYYY - MM/YYYY", a scope line, then
 "**Summary**: action that resulted in outcome" bullets), Education (GPA only above 3.5/4 or
 8.75/10), Projects (at least 2, linked) and an optional "Awards and Accolades"
-("Year | Result | Award"). Education goes above Work Experience under 3 years of experience
-(Profile → years of experience).
+("Year | Result | Award"). The sections go in our own order, not the handbook's: name and
+contact line, summary, Work Experience, Projects, Skills, Education, awards.
 A first version cut bullets and warned hard against keyword-stuffing, and resume scores fell
 (45, capped): the current job no longer named the job's skills, so the score counted it as
 unrelated experience. The handbook also says to repeat key skills naturally in Work Experience,
