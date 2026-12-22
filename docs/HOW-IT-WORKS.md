@@ -848,18 +848,25 @@ only **listed**, recent work counts more, and years of experience are their own 
 **The formula** ([resume-score.ts](../src/shared/core/resume-score.ts)), out of 100:
 - **Skills 45:** each skill the job names gets a weight: 3 when it's a must-have (under a
   "Requirements" heading, in the title, or said with "must/strong"), 1 when it's "nice to have /
-  a plus", 2 otherwise, a little more when repeated. The resume earns 100% of it for a skill used
-  in the most recent job, 90% in an older job, 80% in a project, 45% if only in the Skills list.
-  A skill implied by another (PostgreSQL → SQL, Django → Python) earns 85% of that, with a tip
-  to write the exact word too, because older ATS (Taleo, iCIMS) only match exact words.
+  a plus", 2 otherwise, a little more when repeated. The resume earns 100% of it for a skill in
+  a bullet of the most recent job (85% if only in its scope line), 80% in an older job, 60% in a
+  project, 25% if only in the Skills list. A skill implied by another (PostgreSQL → SQL) earns 60%
+  of that, with a tip to write the exact word too, because older ATS (Taleo, iCIMS) only match
+  exact words. A bullet that is mostly a list of tools proves nothing and earns no credit.
 - **Experience 20:** years **read from the dates in the resume** (overlaps counted once,
   internships at half), with relevant years (jobs using this job's skills, or the same kind of
   role) counting fully and the rest a third, against the years the job asks for.
-- **Role 10:** is the resume the same kind of role (backend, data…)? Related roles get partial credit.
-- **Impact 10:** bullets with numbers (%, users, ms, ₹) and strong verbs.
-- **ATS-readable 10:** email, phone, standard headings, sensible length. **Education 5:** a degree when the job asks for one.
+- **Role 10:** read from the real job titles, not the headline. A generic "Software Engineer"
+  counts as the job's role when its bullets show half the must-haves; related roles get 60%.
+- **Impact 10:** numbers in 2 of 3 bullets (years and versions like "React 18" don't count),
+  strong verbs, and clean bullets: 8-45 words, no "worked on / helped / responsible for", no "I".
+  Under 6 bullets scales it down.
+- **ATS-readable 10:** email, phone, LinkedIn, standard headings, dates on every job, 350-800
+  words, and a Skills list mostly backed by jobs or projects. **Education 5:** a degree when the
+  job asks for one, in Computer Science or similar when it names the field.
 - **Knockouts:** missing most must-haves, or under half the required years, caps the score at
-  45 (both: 30), like the pass/fail filters ATS run before ranking.
+  45 (both: 30); a third of the must-haves missing caps it at 65; a current job whose bullets
+  show fewer than 2 must-haves caps it at 70. Green from 80, amber from 60.
 **Salary isn't in it:** most postings don't state one. **Tested** on one resume against three
 jobs: a backend job it fits scored 95, a frontend job 60, a senior data job 30.
 **Limits:** it only knows skills in the app's list (Scala, Snowflake aren't in it yet), and it
@@ -1274,3 +1281,14 @@ in at least one bullet, and small scope counts are allowed but listed under "Num
 "Private context" box is sent to Claude again.
 **Kept from 22 Dec:** the section order (Work Experience, Projects, Skills, Education) and sending the
 master resume along with the base resume.
+
+### Resume score made strict, like a real screener
+**Problem:** the score was easy to max out. A Skills list with every tool, or one bullet listing
+them all, earned nearly full marks, and a headline could make any resume "the same role".
+**Change** ([resume-score.ts](../src/shared/core/resume-score.ts)): listed-only skills earn 25%,
+stuffed bullets earn nothing, the role comes from job titles, numbers must be results, weak or
+overlong bullets cost points, and two new caps (65 and 70) stop a resume whose current job doesn't
+show the must-haves. The tailor prompt's full-marks checklist states the same rules.
+**Tested** on one job: a strong tailored resume 99 → 97, a keyword-stuffed one 95 → 52, a generic
+one 60 → 50. The master resume against real junior jobs it fits moved from about 70 to about 65.
+
