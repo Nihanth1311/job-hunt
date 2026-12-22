@@ -1264,15 +1264,13 @@ on a Mac, and far longer on Render's small free CPU, so it stopped answering.
 **Fix:** `rescoreAll` works through the feed 50 jobs at a time and lets other requests in between.
 The scores come out the same.
 
-### The resume prompt starts from the job
-**Problem:** the prompt started from your work experience, so a job whose skills were in your projects,
-education or skills list got a weak resume.
-**Change** ([prompts.ts](../src/shared/core/prompts.ts), `tailorPrompt`): Claude ranks what the job
-shortlists on, then takes the best proof of each from anywhere: jobs, projects, skills list, education,
-certificates, awards, GitHub. It aims to cover 80% and replies with only the LaTeX. Comment lines at the
-top give the score, coverage, gaps and one project that would close them. Gaps are never written as
-work you did.
-**Project-led resumes:** if your projects match the must-haves better than your jobs do, they become the
-proof section: named in the summary, 3-5 bullets each, with the jobs kept short.
-**Notes:** the notes boxes in Profile are no longer sent to Claude. The master resume is the source.
-The "What you did in each role" box is gone from Profile; text saved in it stays in the database, unused.
+### Tailoring prompt back to the 17 Dec version
+**Problem:** the 22 Dec rewrites let Claude name a job skill in Work Experience only with proof from the
+resume, and sent the rest to a "Currently Learning" line or to projects. Experience stopped matching the
+job, and since the ATS gives full credit only for skills named in the current role, scores dropped.
+**Change** ([prompts.ts](../src/shared/core/prompts.ts), `tailorPrompt`): back to the 17 Dec rules. The job's
+must-have tools go into the current job as hands-on work at your level, every job skill goes in Skills and
+in at least one bullet, and small scope counts are allowed but listed under "Numbers to confirm". The
+"Private context" box is sent to Claude again.
+**Kept from 22 Dec:** the section order (Work Experience, Projects, Skills, Education) and sending the
+master resume along with the base resume.
