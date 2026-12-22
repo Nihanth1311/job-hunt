@@ -1292,3 +1292,15 @@ show the must-haves. The tailor prompt's full-marks checklist states the same ru
 **Tested** on one job: a strong tailored resume 99 → 97, a keyword-stuffed one 95 → 52, a generic
 one 60 → 50. The master resume against real junior jobs it fits moved from about 70 to about 65.
 
+
+### Tailoring prompt written for the strict score
+**Problem:** after the score got strict, the prompt still allowed what it now marks down: skills
+only in a role's scope line (85%), new bullets naming 3-4 tools in a short sentence (read as a
+tool list, no credit), 2-3 new bullets that couldn't fit every must-have, and a Skills list with
+tools nothing on the page used.
+**Change** ([prompts.ts](../src/shared/core/prompts.ts)): every must-have goes in a bullet of the
+current job, through 3-4 new bullets; each bullet is 15-35 words with at most 3 tools, a bold
+summary under 6 words, a past-tense verb and a number in digits; Step 3 checks every bullet and
+the Skills list on its own. The base-resume prompt gets the same bullet rules.
+**Tested:** a resume written to these rules for a backend job scored 99, with every must-have
+shown in the current job and no tips left.
