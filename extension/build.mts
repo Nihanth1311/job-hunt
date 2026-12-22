@@ -9,7 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
-import { ADDS_JS, COOKIES_JS, NEXT_JS, OPTIONS_JS, SCAN_JS, SR_JS, START_JS, STATE_JS } from "../helper/scan";
+import { ADDS_JS, COOKIES_JS, NEXT_JS, OPTIONS_JS, SCAN_JS, SR_JS, STALE_RESUME_JS, START_JS, STATE_JS } from "../helper/scan";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dist = path.join(here, "dist");
@@ -22,6 +22,7 @@ export const scan = () => ${SCAN_JS};
 export const adds = () => ${ADDS_JS};
 export const options = ${OPTIONS_JS};
 export const cookies = () => ${COOKIES_JS};
+export const staleResume = ${STALE_RESUME_JS};
 export const state = () => ${STATE_JS};
 export const next = () => ${NEXT_JS};
 export const start = ${START_JS};

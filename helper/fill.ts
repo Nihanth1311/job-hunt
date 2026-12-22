@@ -77,6 +77,16 @@ export async function fillForm(d: Driver, task: HelperTask, opts: FillOptions = 
   const ctx = { contact: task.contact, bank: task.bank, runAnswers: task.runAnswers, company: task.job.company };
 
   await refuseCookies(d);
+  // A resume the site brought back from your last application (Oracle shows its name and hides
+  // the upload box): remove it, so the one chosen for this job goes in instead.
+  if (d.resumeName && !opts.resumeHere && !opts.resumeDone) {
+    const old = await d.staleResume().catch(() => "");
+    if (old) {
+      await d.click("[data-jh-unresume]").catch(() => d.innerClick("[data-jh-unresume]").catch(() => {}));
+      await settled(d, 800, 4000);
+      notes.push(`Removed “${old}”, the resume the site kept from before, to attach this job's.`);
+    }
+  }
   // The resume first: some forms (Lever) read it and fill name and email themselves.
   let fields = await d.scan();
   let files = fields.filter((f) => f.kind === "file" && !COVER.test(`${f.label} ${f.context}`));

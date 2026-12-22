@@ -3,7 +3,7 @@
 
 import type { Page } from "playwright-core";
 import type { Driver, Key } from "./driver";
-import { ADDS_JS, COOKIES_JS, OPTIONS_JS, SCAN_JS, SR_JS, type EntryKind, type FormField, type SrState } from "./scan";
+import { ADDS_JS, COOKIES_JS, OPTIONS_JS, SCAN_JS, SR_JS, STALE_RESUME_JS, type EntryKind, type FormField, type SrState } from "./scan";
 
 /** Wait until the form has drawn itself (these are React pages). */
 export async function waitForForm(page: Page): Promise<boolean> {
@@ -26,6 +26,7 @@ export function pwDriver(page: Page, resumePath: string | null): Driver {
     adds: () => page.evaluate(ADDS_JS) as Promise<EntryKind[]>,
     options: (id) => page.evaluate(`${OPTIONS_JS}(${JSON.stringify(id)})`) as Promise<string[]>,
     cookies: () => page.evaluate(COOKIES_JS).catch(() => "") as Promise<string>,
+    staleResume: () => page.evaluate(`${STALE_RESUME_JS}(${JSON.stringify(resumePath ? (resumePath.split("/").pop() ?? "") : "")})`).catch(() => "") as Promise<string>,
     smartRecruiters: () => page.evaluate(SR_JS) as Promise<SrState | null>,
     secrets: () =>
       page

@@ -80,6 +80,9 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
       .filter((r) => !r.isBase && r.jobId !== job.id)
       .map((r) => ({ group: "Made for other jobs", id: r.id, label: `${r.label || trackName(r.track)} · ${day(r.createdAt)}${text(r)}` })),
   ];
+  // The newest resume made for this job is the one to send, even if an earlier autofill used another
+  // (keyed on it, so the card switches as soon as you paste a new one).
+  const madeForJob = usable.find((r) => r.jobId === job.id)?.id ?? null;
   const followUpDue = application?.followUpAt && !["offer", "rejected", "saved"].includes(application.status) ? application.followUpAt : null;
 
   return (
@@ -209,7 +212,8 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
               company={job.company}
               platform={target?.platform ?? null}
               resumes={autofillResumes}
-              suggested={lastRun?.resumeId ?? autofillResumes[0]?.id ?? null}
+              key={madeForJob ?? "none"}
+              suggested={madeForJob ?? lastRun?.resumeId ?? autofillResumes[0]?.id ?? null}
               initialRun={lastRun}
               initialOnline={helperOnline(uid)}
             />

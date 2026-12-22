@@ -102,6 +102,7 @@ export function domDriver(resumeName: string | null, resume: () => Promise<File>
     adds: async () => pages.adds() as EntryKind[],
     options: async (id) => pages.options(id) as string[],
     cookies: async () => pages.cookies() as string,
+    staleResume: async () => pages.staleResume(resumeName ?? "") as string,
     smartRecruiters: async () => pages.sr() as SrState | null,
     secrets: async () =>
       [...document.querySelectorAll<HTMLInputElement>("input[type=password], input[autocomplete=one-time-code]")]

@@ -23,6 +23,8 @@ export interface Driver {
   options(id: string): Promise<string[]>;
   /** A cookie banner's refuse button (COOKIES_JS), marked data-jh-cookies; "" when there's none. */
   cookies(): Promise<string>;
+  /** An older resume the site attached by itself (STALE_RESUME_JS), its remove button marked data-jh-unresume; "" when there's none. */
+  staleResume(): Promise<string>;
   /** SmartRecruiters' Experience and Education sections (SR_JS), with their buttons marked; null on other sites. */
   smartRecruiters(): Promise<SrState | null>;
   /** The names of empty password and one-time-code boxes (never filled: they're yours). */

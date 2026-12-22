@@ -489,6 +489,40 @@ export const COOKIES_JS = String.raw`(() => {
   return name(b);
 })()`;
 
+/**
+ * A resume the site already attached that isn't this run's (Oracle, iCIMS and others bring back
+ * the one from your last application, and hide their upload box while it's there). Marks its
+ * remove button data-jh-unresume and returns the old file's name; "" when there's none, or when
+ * the attached file is already this run's.
+ */
+export const STALE_RESUME_JS = String.raw`((mine) => {
+  const vis = (e) => !!(e && (e.offsetWidth || e.offsetHeight || e.getClientRects().length));
+  const name = (e) => ((e.innerText || e.value || e.getAttribute("aria-label") || e.getAttribute("title") || "") + "").replace(/\s+/g, " ").trim();
+  // A file name is an element's whole text ("NihanthResume.pdf"), never part of a sentence about PDFs.
+  const FILE = /^[^\n]{1,120}\.(pdf|docx?|rtf|odt|txt)$/i;
+  const fileIn = (el) => [el, ...el.querySelectorAll("*")].map((e) => (e.innerText || "").trim()).find((t) => FILE.test(t)) || "";
+  const REMOVE = /^(remove|delete|clear|discard)\b.{0,40}\b(resume|cv|file|attachment)\b|^(remove|delete)$|\b(remove|delete)\b.{0,10}\.(pdf|docx?)\b/i;
+  document.querySelectorAll("[data-jh-unresume]").forEach((e) => e.removeAttribute("data-jh-unresume"));
+  const own = (mine || "").toLowerCase();
+  for (const b of document.querySelectorAll("button, a, [role=button]")) {
+    if (!vis(b) || !REMOVE.test(name(b))) continue;
+    // The attached file's name, in the button's own words or nearby; the box must be about a resume or CV.
+    let box = b.parentElement;
+    let file = "";
+    for (let up = 0; box && up < 5 && !(file && /resume|cv|curriculum/i.test(box.innerText || "")); up++) {
+      if (!file) file = fileIn(box);
+      box = box.parentElement;
+    }
+    if (!file || !box || !/resume|cv|curriculum/i.test(box.innerText || "")) continue;
+    if (/cover/i.test(name(b))) continue;
+    file = file.trim();
+    if (own && file.toLowerCase() === own) return "";
+    b.setAttribute("data-jh-unresume", "1");
+    return file;
+  }
+  return "";
+})`;
+
 /** What a bot wall calls itself. */
 export const BLOCKED = /access denied|forbidden|are you a (robot|human)|verify (that )?you are (a )?human|unusual traffic|request blocked|attention required|just a moment/i;
 /** A human check you can pass yourself (a slider, a picture puzzle, a tick box). Autofill never does these. */
