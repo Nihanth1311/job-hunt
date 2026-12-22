@@ -30,7 +30,7 @@ the lesson. It grows as the project does.
                                      │              │            │
                      ┌───────────────▼──┐  ┌────────▼───────┐  ┌─▼──────────────────┐
                      │ Neon (Postgres)  │  │ Job sources    │  │ Apple / Google     │
-                     │ all the data     │  │ 94 careers     │  │ push services      │
+                     │ all the data     │  │ 266 careers    │  │ push services      │
                      └──────────────────┘  │ sites, JSearch │  │ (deliver to phone) │
                                            └────────────────┘  └────────────────────┘
 ```
@@ -176,7 +176,7 @@ Three steps, in [fetcher.ts](../src/server/fetching/fetcher.ts):
 ```
  1. Shared pool (once, for everyone)       2. Your feed                3. Your own sources
  ─────────────────────────────────        ──────────────────         ───────────────────
- 94 company careers sites ──▶ raw_jobs ──▶ copy companies you  ──▶   Google Jobs (JSearch)
+ 266 company careers sites ─▶ raw_jobs ──▶ copy companies you  ──▶   Google Jobs (JSearch)
  (Amazon, Google, Workday,                 follow, score each        with YOUR key,
   Oracle, Greenhouse…)                     against YOUR profile      extra career pages
 ```
@@ -189,6 +189,11 @@ a reader in [sources/companies/](../src/server/fetching/sources/companies/):
   filter. [workday.ts](../src/server/fetching/sources/companies/workday.ts)
 - **Amazon, Google**: their own formats. Google's job data is inside the page's HTML.
   [bigtech.ts](../src/server/fetching/sources/companies/bigtech.ts)
+- **Apple, IBM, D. E. Shaw, Atlassian**: one reader each.
+  [sites.ts](../src/server/fetching/sources/companies/sites.ts)
+- **Phenom, TalentBrew, SuccessFactors**: platforms that sit on the company's own address
+  (careers.cisco.com, careers.synopsys.com, careers.sap.com).
+  [hosted.ts](../src/server/fetching/sources/companies/hosted.ts)
 - **Oracle, Eightfold, SmartRecruiters, Greenhouse, Lever, Ashby**: each its own small reader.
 
 These are the same public feeds your browser loads on a careers page, so they're free. The
@@ -1209,3 +1214,21 @@ the same form.
 clicking and typing: both are saved, nothing you didn't touch is. The other extension tests still
 reach the same stops, with Submit never pressed. The reload test can't reopen the menu after the
 extension reloads itself in Playwright's Chromium, before this change too.
+
+### From 94 companies to 266
+**Before:** 94 companies, and many big employers were missing: Goldman Sachs, D. E. Shaw, Apple, IBM,
+Cisco, Dell, SAP, Walmart, American Express, Texas Instruments and more.
+**Now:** 266. Many needed one line in the registry (Goldman Sachs is on Oracle's platform). The rest
+needed new readers: Phenom, TalentBrew, SuccessFactors, an older kind of Eightfold site (HSBC,
+Netflix), and one each for Apple, IBM, D. E. Shaw and Atlassian. New sector: Trading & Hedge Funds.
+- **Dates.** D. E. Shaw's job pages state a "date posted" that is the moment you open the page, and
+  Atlassian states none. Their jobs are kept with no date, so cards say "seen 2d ago". Apple's
+  always-open pools, dated today every day, are left out. Phenom uses the earlier of "posted" and
+  "first listed", because some companies move the first one when they refresh an ad.
+- **IBM** gives only the start of each description, so its jobs say the requirements aren't visible.
+- **Speed and memory.** Companies are read in lanes (`LANES` in `companies/index.ts`): four at a time on
+  Workday and two on Eightfold, whose sites share a rate limit; two at a time on Greenhouse, Lever and
+  Ashby, whose boards send every job in the world with its full text and could fill the free server's
+  512 MB; four at a time for the rest. A slow site no longer holds up the others.
+- **Not included:** Meta, Uber, LinkedIn, Flipkart and AMD. Their sites turn away automated reading or
+  need a login for it. Google Jobs still finds their postings.

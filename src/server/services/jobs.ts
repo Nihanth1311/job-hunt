@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { and, eq, inArray, lt, notExists, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, notExists, sql } from "drizzle-orm";
 import { analyzeJob, dedupeKey, type RawJob } from "@/shared/core/analyze";
 import { safeHttpUrl } from "@/shared/core/links";
 import { cleanTitle, normalizeChars } from "@/shared/core/text";
@@ -283,4 +283,7 @@ export async function cleanupOldJobs(): Promise<void> {
       ),
     );
   await db.delete(schema.rawJobs).where(lt(schema.rawJobs.postedAt, new Date(cutoff)));
+  // Undated jobs stay in the pool long after they leave feeds, so one still open isn't read again as if new.
+  const undatedCutoff = new Date(Date.now() - 365 * 86_400_000);
+  await db.delete(schema.rawJobs).where(and(isNull(schema.rawJobs.postedAt), lt(schema.rawJobs.fetchedAt, undatedCutoff)));
 }

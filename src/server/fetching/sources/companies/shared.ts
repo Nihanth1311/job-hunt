@@ -40,8 +40,8 @@ async function request(url: string, init: RequestInit = {}, attempt = 0): Promis
 }
 
 /** GET and parse JSON. A site that answers with an HTML page instead (a block page, a login wall) gives a readable error. */
-export async function getJson<T>(url: string): Promise<T> {
-  const body = await (await request(url)).text();
+export async function getJson<T>(url: string, headers: Record<string, string> = {}): Promise<T> {
+  const body = await (await request(url, { headers })).text();
   try {
     return JSON.parse(body) as T;
   } catch {
@@ -64,12 +64,26 @@ export async function inBatches<T, R>(items: T[], size: number, fn: (item: T) =>
   return out;
 }
 
+/** Run `fn` over items with `size` at work at once; a slow one doesn't hold up the rest. Results keep the items' order. */
+export async function inPool<T, R>(items: T[], size: number, fn: (item: T) => Promise<R>): Promise<PromiseSettledResult<R>[]> {
+  const out: PromiseSettledResult<R>[] = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      [out[i]] = await Promise.allSettled([fn(items[i])]);
+    }
+  };
+  await Promise.all(Array.from({ length: size }, worker));
+  return out;
+}
+
 /**
  * Titles worth opening: software, data, cloud and test engineering. Deliberately broad;
  * the fit check decides later whether the role suits you.
  */
 export const TECH_TITLE =
-  /\b(engineer(ing)?|developer|sde|swe|software|devops|dev ops|sre|site reliability|full[\s-]?stack|front[\s-]?end|back[\s-]?end|programmer|cloud|platform|infrastructure|automation|qa|sdet|test(ing)?|data|machine learning|ml|ai|security|architect|technolog(y|ist)|it analyst|systems? analyst|application|technical)\b/i;
+  /\b(engineer(ing)?|developer|sde|swe|software|devops|dev ops|sre|site reliability|full[\s-]?stack|front[\s-]?end|back[\s-]?end|programmer|cloud|platform|infrastructure|tech|automation|qa|sdet|test(ing)?|data|machine learning|ml|ai|security|architect|technolog(y|ist)|it analyst|systems? analyst|application|technical)\b/i;
 
 /** A real date within the last MAX_AGE_DAYS. Jobs with no date fail this, so they're left out. */
 export function isRecent(date: Date | null): date is Date {

@@ -8,12 +8,15 @@ import type { JobSource } from "..";
 import { readAmazon, readGoogle } from "./bigtech";
 import { readEightfold, readOracle, readSmartRecruiters } from "./platforms";
 import { COMPANIES, type Company, type Platform } from "./registry";
-import { inBatches, isRecent, TECH_TITLE, type Reader } from "./shared";
+import { readPhenom, readSuccessFactors, readTalentBrew } from "./hosted";
+import { inPool, isRecent, TECH_TITLE, type Reader } from "./shared";
+import { readApple, readAtlassian, readDeShaw, readEightfoldOld, readIbm } from "./sites";
 import { readWorkday } from "./workday";
 
 // Jobs straight from big companies' own careers sites. Rules that keep the feed honest:
 //   - the date is the company's own posting date, never "when we first saw it";
-//   - no date, or older than 30 days → left out;
+//   - older than 30 days → left out, and so is a job with no date, except at the companies marked
+//     UNDATED, whose sites never give one: the app says when it first saw those ("seen 2d ago");
 //   - only roles in India with a software / data / cloud / test title.
 //
 // How it's organised: registry.ts lists the companies and which hiring platform each one's
@@ -34,10 +37,32 @@ const READERS: Record<Platform, Reader> = {
   oracle: readOracle,
   eightfold: readEightfold,
   smartrecruiters: readSmartRecruiters,
+  phenom: readPhenom,
+  talentbrew: readTalentBrew,
+  successfactors: readSuccessFactors,
+  "eightfold-old": readEightfoldOld,
+  apple: readApple,
+  ibm: readIbm,
+  deshaw: readDeShaw,
+  atlassian: readAtlassian,
   greenhouse: board(greenhouseBoard),
   lever: board(leverBoard),
   ashby: board(ashbyBoard),
 };
+
+/** Careers sites that never say when a job was posted. */
+const UNDATED = new Set<Platform>(["deshaw", "atlassian"]);
+
+/** How many companies are read at once. A platform goes in the first lane that names it; the last takes the rest. */
+const LANES: { platforms?: Platform[]; atOnce: number }[] = [
+  // All of a platform's sites share one rate limit.
+  { platforms: ["workday"], atOnce: 4 },
+  { platforms: ["eightfold", "eightfold-old"], atOnce: 2 },
+  // These boards send every job in the world with its full text (up to 90 MB in memory each), and the
+  // free server has 512 MB in all.
+  { platforms: ["greenhouse", "lever", "ashby"], atOnce: 2 },
+  { atOnce: 4 },
+];
 
 /** How each company's last check went, for the Companies list in Settings. */
 export interface CompanyHealth {
@@ -79,19 +104,27 @@ export const companies: JobSource = {
 
     const health = await getCompanyHealth();
     const at = new Date().toISOString();
-    // Six companies at a time. One company failing (site down, layout changed) never stops the
-    // others: inBatches collects each result as "fulfilled" or "rejected".
-    const results = await inBatches(list, 6, async (company) => {
+    // Each group of platforms is a lane of its own, several companies at a time (LANES). One company
+    // failing (site down, layout changed) never stops the others: each result is collected as
+    // "fulfilled" or "rejected".
+    const read = async (company: Company) => {
       const raw = await READERS[company.platform]({ company, known });
       return raw
-        .filter((j) => isRecent(j.postedAt) && TECH_TITLE.test(j.title) && !known(j.source, j.externalId))
+        .filter((j) => (isRecent(j.postedAt) || (!j.postedAt && UNDATED.has(company.platform))) && TECH_TITLE.test(j.title) && !known(j.source, j.externalId))
         .map((j) => ({ ...j, companyId: company.id }));
-    });
+    };
+    const lanes = new Map<number, Company[]>();
+    for (const co of list) {
+      const lane = LANES.findIndex((l) => !l.platforms || l.platforms.includes(co.platform));
+      lanes.set(lane, [...(lanes.get(lane) ?? []), co]);
+    }
+    const order = [...lanes.values()].flat();
+    const results = (await Promise.all([...lanes].map(([lane, cos]) => inPool(cos, LANES[lane].atOnce, read)))).flat();
 
     // Gather the jobs, and note how each company's check went (shown in Settings → Companies).
     const jobs: RawJob[] = [];
     results.forEach((r, i) => {
-      const co = list[i];
+      const co = order[i];
       if (r.status === "fulfilled") {
         jobs.push(...r.value);
         health[co.id] = { at, ok: true, added: r.value.length };

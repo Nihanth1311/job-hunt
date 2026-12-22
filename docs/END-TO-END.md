@@ -109,7 +109,7 @@ Then `doFetch` does three steps.
 
 #### Step 1: refresh the shared pool (once for everyone)
 
-There are ~94 company careers sites. If 15 people each fetched Amazon separately, that's 15× the
+There are ~266 company careers sites. If 15 people each fetched Amazon separately, that's 15× the
 traffic for the same data. So careers sites are read **once for everyone** into a table called
 `raw_jobs` (the *pool*).
 
@@ -117,12 +117,13 @@ traffic for the same data. So careers sites are read **once for everyone** into 
    Recently (within your interval, or 20 min for "Fetch now") → skip, use what's there.
 2. Otherwise run the **companies source** ([sources/companies/](../src/server/fetching/sources/companies/)).
    For each company *anyone* follows, call the right **reader** for its platform:
-   Workday, Amazon, Google, Oracle, Eightfold, SmartRecruiters, Greenhouse, Lever, Ashby.
+   Workday, Oracle, Eightfold, Phenom, TalentBrew, SuccessFactors, SmartRecruiters, Greenhouse,
+   Lever, Ashby, and one each for Amazon, Google, Apple, IBM, D. E. Shaw and Atlassian.
    Each reader makes HTTP requests to the same public JSON endpoints the company's own careers
    page uses, and turns the answer into a common shape (`RawJob`: title, company, location,
    url, description, posting date…).
-3. Filters at the door: **India only, tech titles only, has a real posting date, posted in the
-   last 30 days**.
+3. Filters at the door: **India only, tech titles only, posted in the last 30 days**. No posting date
+   means left out, except D. E. Shaw and Atlassian, which never give one: those show "seen 2d ago".
 4. Insert into `raw_jobs` in chunks of 100. Each row has a key `source:externalId`; `ON CONFLICT
    DO NOTHING` means a job that's already in the pool is silently skipped.
 5. Log the run in `fetch_runs` (started, finished, how many, or the error).
@@ -439,7 +440,7 @@ this. They're just the running app doing `INSERT` / `UPDATE` in Neon as people u
 
 ## The 60-second interview version
 
-> "Job Hunt is a Next.js app that collects software jobs in India from ~94 companies' own
+> "Job Hunt is a Next.js app that collects software jobs in India from ~266 companies' own
 > careers sites, scores each job against each user's profile, and notifies their phone.
 >
 > It runs as a Docker container on Render; the data is in PostgreSQL on Neon, accessed with

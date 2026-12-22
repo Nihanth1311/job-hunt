@@ -37,7 +37,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
             Jobs you&apos;re actually <span className="text-accent">ready</span> to apply for.
           </h2>
           <p className="mt-5 text-[15px] leading-relaxed text-bg/70">
-            Fresh roles from 90+ company careers sites, checked against your experience and skills, with a resume tailored for each one.
+            Fresh roles from 250+ company careers sites, checked against your experience and skills, with a resume tailored for each one.
           </p>
         </div>
         <p className="text-xs text-bg/50">Invite only · up to {MAX_USERS} people</p>

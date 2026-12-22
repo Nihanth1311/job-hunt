@@ -1,5 +1,5 @@
 import "server-only";
-import type { RawJob } from "@/shared/core/analyze";
+import { isIndiaLocation, type RawJob } from "@/shared/core/analyze";
 import { htmlToText } from "@/shared/core/text";
 import { DETAIL_LIMIT, getJson, inBatches, isRecent, pause, TECH_TITLE, type Reader } from "./shared";
 
@@ -24,7 +24,7 @@ interface OracleDetail {
   items?: { ExternalDescriptionStr?: string; ExternalResponsibilitiesStr?: string; ExternalQualificationsStr?: string }[];
 }
 
-/** key = "host|siteNumber". The list comes 25 at a time, newest first (up to 250); each wanted job's details are fetched after. */
+/** key = "host|siteNumber". The list comes newest first (up to 250 in India); each wanted job's details are fetched after. */
 export const readOracle: Reader = async ({ company, known }) => {
   const [host, site] = company.key.split("|");
   const api = (finder: string) =>
@@ -35,9 +35,11 @@ export const readOracle: Reader = async ({ company, known }) => {
   const india = facets.items?.[0]?.locationsFacet?.find((l) => /^india$/i.test(l.Name.trim()));
 
   const found: { r: OracleReq; postedAt: Date }[] = [];
-  for (let offset = 0; offset < 250; offset += 25) {
+  // With no India filter, the whole world's list has to be read, in bigger pages.
+  const size = india ? 25 : 200;
+  for (let offset = 0; offset < size * (india ? 10 : 6); offset += size) {
     const data = await getJson<OracleSearch>(
-      api(`${india ? `locationId=${india.Id},` : ""}limit=25,offset=${offset},sortBy=POSTING_DATES_DESC`),
+      api(`${india ? `locationId=${india.Id},` : ""}limit=${size},offset=${offset},sortBy=POSTING_DATES_DESC`),
     );
     const list = data.items?.[0]?.requisitionList ?? [];
     let reachedOld = false;
@@ -51,7 +53,7 @@ export const readOracle: Reader = async ({ company, known }) => {
       if (!TECH_TITLE.test(r.Title) || known("oracle", `${company.id}:${r.Id}`)) continue;
       found.push({ r, postedAt });
     }
-    if (list.length < 25 || reachedOld) break;
+    if (list.length < size || reachedOld) break;
     await pause(300);
   }
 
@@ -93,6 +95,9 @@ interface EightfoldPosition {
   jobDescription?: string;
 }
 
+/** "Pune, Maharashtra, IND, 411014" (Eaton) and "IN-Bangalore (3811)" (Lam Research) are India too. */
+const inIndia = (place: string) => isIndiaLocation(place) || /\bIND\b|^IN-/.test(place);
+
 /** key = "host|domain". Searches "India" 10 at a time, newest first (up to 200), then fetches each wanted job's description. */
 export const readEightfold: Reader = async ({ company, known }) => {
   const [host, domain] = company.key.split("|");
@@ -112,7 +117,7 @@ export const readEightfold: Reader = async ({ company, known }) => {
   // The date shown on the company's site is postedTs (creationTs is when the role was opened internally).
   const wanted = positions
     .filter((p) => isRecent(p.postedTs ? new Date(p.postedTs * 1000) : null) && TECH_TITLE.test(p.name))
-    .filter((p) => (p.locations ?? []).some((l) => /india/i.test(l)))
+    .filter((p) => (p.locations ?? []).some(inIndia))
     .filter((p) => !known("eightfold", `${company.id}:${p.id}`))
     .slice(0, DETAIL_LIMIT);
 

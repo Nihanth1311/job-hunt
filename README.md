@@ -62,7 +62,7 @@ In **Settings → Your API keys**. Stored encrypted; the site never uses the own
 | Google Jobs via JSearch: LinkedIn, Naukri and Indeed postings | [JSearch on RapidAPI](https://rapidapi.com/letscrape-6bRBa3QguO5/api/jsearch), subscribe to the Basic (free) plan, copy `X-RapidAPI-Key` |
 | Telegram alerts (optional) | In Telegram: @BotFather → `/newbot`. Message your bot, then open `https://api.telegram.org/bot<TOKEN>/getUpdates` to find your chat id |
 
-**Company careers sites** (94 companies: Google, Amazon, Microsoft, JPMorgan, Workday-based banks and tech firms, Greenhouse/Lever/Ashby boards) need no key. They're fetched once for everyone into a shared pool, then scored for each person. Choose which to follow in **Settings → Companies**.
+**Company careers sites** (266 companies: Google, Amazon, Microsoft, Apple, IBM, Cisco, Goldman Sachs, JPMorgan, D. E. Shaw, Walmart, SAP, and banks, chip makers and tech firms on Workday, Oracle, Greenhouse and others) need no key. They're fetched once for everyone into a shared pool, then scored for each person. Choose which to follow in **Settings → Companies**.
 
 **LinkedIn & Naukri:** this app never logs in to or scrapes those sites, because that breaks their terms and can get your account restricted. You still get their postings through Google Jobs (JSearch), and you can paste any job you find there into **Resume & Claude → Save to my tracker**.
 

@@ -141,7 +141,7 @@ export function FetchButton({ variant = "secondary" }: { variant?: "primary" | "
               <p className="flex-1">
                 {stopping
                   ? "Stopping… finishing the step it's on."
-                  : "Checking ~90 company careers sites and your other sources… this can take a few minutes."}
+                  : "Checking the company careers sites and your other sources… this can take a few minutes."}
               </p>
               <Button size="sm" variant="ghost" className="-my-1 shrink-0" disabled={stopping} onClick={cancel}>
                 {stopping ? "Stopping…" : "Cancel"}

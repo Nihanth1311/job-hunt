@@ -236,7 +236,8 @@ export async function fillFromPool(userId: string, opts: { companies?: string[] 
     ? null
     : ((await getState<string>(userId, "poolFilledAt")) ?? (await getState<string>(userId, "lastFetchAt")));
   const conditions = [
-    gte(schema.rawJobs.postedAt, new Date(Date.now() - MAX_AGE_DAYS * 86_400_000)),
+    // A job with no posting date (D. E. Shaw, Atlassian) counts from when we first read it.
+    gte(sql`coalesce(${schema.rawJobs.postedAt}, ${schema.rawJobs.fetchedAt})`, new Date(Date.now() - MAX_AGE_DAYS * 86_400_000).toISOString()),
     inArray(schema.rawJobs.companyId, companies),
   ];
   // 10 minutes of overlap, so a job added while the last fill was running isn't missed (duplicates are skipped below).

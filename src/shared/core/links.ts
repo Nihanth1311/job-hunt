@@ -13,11 +13,18 @@ export const SOURCE_LABEL: Record<string, string> = {
   oracle: "Company careers page",
   eightfold: "Company careers page",
   smartrecruiters: "Company careers page",
+  phenom: "Company careers page",
+  talentbrew: "Company careers page",
+  successfactors: "Company careers page",
+  apple: "Company careers page",
+  ibm: "Company careers page",
+  deshaw: "Company careers page",
+  atlassian: "Company careers page",
   manual: "Added by you",
 };
 
-/** Sources that read the employer's own careers site, so the posting date is the company's own. */
-export const CAREER_SOURCES = new Set(["greenhouse", "lever", "ashby", "workday", "amazon", "google", "oracle", "eightfold", "smartrecruiters"]);
+/** Sources that read the employer's own careers site, so a posting date is the company's own. */
+export const CAREER_SOURCES = new Set(["greenhouse", "lever", "ashby", "workday", "amazon", "google", "oracle", "eightfold", "smartrecruiters", "phenom", "talentbrew", "successfactors", "apple", "ibm", "deshaw", "atlassian"]);
 
 /** "Amazon careers site", "LinkedIn via Google Jobs", "Added by you"… */
 export function sourceLabel(job: { source: string; company: string; publisher?: string | null }): string {
