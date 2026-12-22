@@ -100,7 +100,7 @@ export function TailorResume({
         </h2>
         <p className="mt-2 max-w-2xl text-sm text-muted">
           One message gives Claude everything: this job, your base resume for the role you pick, your skills, LinkedIn and GitHub. Claude screens
-          you as {job.company || "the company"}&apos;s recruiter, rewrites your experience, and ends with a finished LaTeX resume. No
+          you as {job.company || "the company"}&apos;s recruiter, rebuilds your resume around this job, and replies with the finished LaTeX. No
           questions, a minute or two.
         </p>
       </div>
@@ -197,23 +197,20 @@ export function TailorResume({
             <p className="mb-2 font-medium">What Claude does, in one reply</p>
             <ol className="list-decimal space-y-1 pl-5 text-muted">
               <li>
-                <b className="text-ink">Recruiter screen:</b> a match score out of 100, the top 5 missing keywords, and the 3 red flags a
-                hiring manager spots in 10 seconds.
+                <b className="text-ink">Starts from the job:</b> ranks what decides who gets a call, and aims to cover 80% of what it asks
+                for.
               </li>
               <li>
-                <b className="text-ink">Rewrites your experience</b> in the Tech Interview Handbook&apos;s bullet format, working those keywords in and removing
-                the red flags.
+                <b className="text-ink">Uses your whole background:</b> jobs, projects, skills, education, certificates and awards. If your
+                projects fit the job best, they lead the resume.
               </li>
               <li>
-                <b className="text-ink">The 10-second scan:</b> reads it as an ATS and a hiring manager with 200 resumes, and rewrites
-                whatever would get skipped.
+                <b className="text-ink">Checks it</b> as an ATS and as a hiring manager with 10 seconds, and rewrites whatever would get
+                skipped.
               </li>
               <li>
-                <b className="text-ink">Gaps to close:</b> job skills it found no evidence of, with a question to jog your memory and the
-                quickest real way to earn each one. The more you write in Profile → What you did in each role, the fewer there are.
-              </li>
-              <li>
-                <b className="text-ink">Final resume</b> in LaTeX, with the score before and after.
+                <b className="text-ink">Replies with the final resume</b> in LaTeX. The first lines give the match score, the gaps, and a
+                project that would close them.
               </li>
             </ol>
           </div>
@@ -226,8 +223,7 @@ export function TailorResume({
               In Claude, press <Kbd>Ctrl</Kbd> + <Kbd>V</Kbd> and then <Kbd>Enter</Kbd>.
             </Instruction>
             <Instruction n="c">
-              Read the screen and red flags, then copy Claude&apos;s reply (the whole reply is fine; we keep just the LaTeX) and paste it
-              below.
+              Copy Claude&apos;s reply and paste it below. The lines starting with % are notes for you; they never show in the PDF.
             </Instruction>
           </ol>
           <div className="flex flex-wrap items-center gap-3">

@@ -1256,3 +1256,22 @@ recently") and found nothing.
 **Fix:** a shared check counts only if it finished, and each company's jobs are saved as soon as that
 company is read. Reproduced by killing a fetch halfway: before, 0 jobs then 0 new; after, the jobs
 read so far were kept and the next fetch read the rest.
+
+### Saving the profile took the site down
+**Problem:** twice, the live site answered 502 right after a profile save. Saving re-scores every job
+in the feed, and it did all of them in one go. With 4,143 jobs that froze the server for 2.6 seconds
+on a Mac, and far longer on Render's small free CPU, so it stopped answering.
+**Fix:** `rescoreAll` works through the feed 50 jobs at a time and lets other requests in between.
+The scores come out the same.
+
+### The resume prompt starts from the job
+**Problem:** the prompt started from your work experience, so a job whose skills were in your projects,
+education or skills list got a weak resume.
+**Change** ([prompts.ts](../src/shared/core/prompts.ts), `tailorPrompt`): Claude ranks what the job
+shortlists on, then takes the best proof of each from anywhere: jobs, projects, skills list, education,
+certificates, awards, GitHub. It aims to cover 80% and replies with only the LaTeX. Comment lines at the
+top give the score, coverage, gaps and one project that would close them. Gaps are never written as
+work you did.
+**Project-led resumes:** if your projects match the must-haves better than your jobs do, they become the
+proof section: named in the summary, 3-5 bullets each, with the jobs kept short.
+**Notes:** the notes boxes in Profile are no longer sent to Claude. The master resume is the source.
