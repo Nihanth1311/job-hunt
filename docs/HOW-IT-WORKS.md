@@ -1275,3 +1275,4 @@ work you did.
 **Project-led resumes:** if your projects match the must-haves better than your jobs do, they become the
 proof section: named in the summary, 3-5 bullets each, with the jobs kept short.
 **Notes:** the notes boxes in Profile are no longer sent to Claude. The master resume is the source.
+The "What you did in each role" box is gone from Profile; text saved in it stays in the database, unused.

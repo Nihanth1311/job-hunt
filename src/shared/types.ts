@@ -106,7 +106,7 @@ export interface Profile {
   masterResume: string;
   /** Private context for Claude only. Never shown on any resume. */
   claudeNotes: string;
-  /** Rough notes on what you did in each role: the evidence resume bullets are written from. */
+  /** Old notes on what you did in each role. No longer shown or sent to Claude; kept so a save doesn't erase them. */
   workNotes: string;
   /** Facts every resume must get exactly right (roles and dates): they override any resume text. */
   resumeFacts: string;
