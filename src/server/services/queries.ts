@@ -155,7 +155,9 @@ const { description: _description, ...listColumns } = getTableColumns(schema.job
  */
 export async function listJobs(uid: string, f: JobFilters, limit = 150): Promise<JobListItem[]> {
   const db = await getDb();
-  const order = f.sort === "recent" ? [desc(seenAt), desc(schema.jobs.score)] : [desc(schema.jobs.score), desc(seenAt)];
+  // Jobs whose requirements we couldn't read (the "Check on Google Jobs" button, see job-card.tsx) go last in either order.
+  const unread = sql`case when ${schema.jobs.descriptionIsPreview} and ${schema.jobs.fit} = 'check' then 1 else 0 end`;
+  const order = f.sort === "recent" ? [unread, desc(seenAt), desc(schema.jobs.score)] : [unread, desc(schema.jobs.score), desc(seenAt)];
   return db
     .select({ ...listColumns, hasDescription: sql<boolean>`length(${schema.jobs.description}) > 0` })
     .from(schema.jobs)
