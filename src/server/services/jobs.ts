@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { and, eq, inArray, isNull, lt, notExists, sql } from "drizzle-orm";
+import { setImmediate as nextTurn } from "node:timers/promises";
+import { and, asc, eq, gt, inArray, isNull, lt, notExists, sql } from "drizzle-orm";
 import { analyzeJob, dedupeKey, type RawJob } from "@/shared/core/analyze";
 import { safeHttpUrl } from "@/shared/core/links";
 import { cleanTitle, normalizeChars } from "@/shared/core/text";
@@ -209,22 +210,46 @@ function reanalyze(
   };
 }
 
-/** Re-run matching on every job in someone's feed, e.g. after they change their skills or salary floor. */
+/** Jobs re-scored at a time. */
+const RESCORE_BATCH = 50;
+
+/**
+ * Re-run matching on every job in someone's feed, e.g. after they change their skills or salary floor.
+ * A batch at a time, with a pause after each so the server can answer other requests: scoring
+ * thousands of jobs in one go froze it for seconds (far longer on the free server's small CPU), and
+ * the site went down after every profile save. Small batches also keep memory low (512 MB in all).
+ */
 export async function rescoreAll(userId: string): Promise<number> {
   const db = await getDb();
   const [profile, prefs] = await Promise.all([getProfile(userId), getPreferences(userId)]);
-  const all = await db.select().from(schema.jobs).where(eq(schema.jobs.userId, userId));
-  const rows = all.map((j) => ({ id: j.id, ...reanalyze(j, profile, prefs) }));
-  // 200 jobs per statement: one round trip per batch instead of one per job (the database may be far away).
   const json = (v: unknown) => JSON.stringify(v);
-  for (let i = 0; i < rows.length; i += 200) {
+  let total = 0;
+  for (let after = ""; ; ) {
+    const batch = await db
+      .select({
+        id: schema.jobs.id,
+        title: schema.jobs.title,
+        description: schema.jobs.description,
+        descriptionIsPreview: schema.jobs.descriptionIsPreview,
+        requiredExpMonths: schema.jobs.requiredExpMonths,
+        salaryMinLpa: schema.jobs.salaryMinLpa,
+        salaryMaxLpa: schema.jobs.salaryMaxLpa,
+        salaryEstimated: schema.jobs.salaryEstimated,
+      })
+      .from(schema.jobs)
+      .where(and(eq(schema.jobs.userId, userId), gt(schema.jobs.id, after)))
+      .orderBy(asc(schema.jobs.id))
+      .limit(RESCORE_BATCH);
+    if (!batch.length) return total;
+    after = batch[batch.length - 1].id;
+    total += batch.length;
+    const rows = batch.map((j) => ({ id: j.id, ...reanalyze(j, profile, prefs) }));
+    // One statement per batch instead of one per job (the database may be far away).
     const values = sql.join(
-      rows
-        .slice(i, i + 200)
-        .map(
-          (r) =>
-            sql`(${r.id}, ${r.category}, ${r.track}, ${r.expMin}::int, ${r.expMax}::int, ${r.expFit}::boolean, ${r.salaryMinLpa}::real, ${r.salaryMaxLpa}::real, ${r.salaryBucket}, ${r.mentionsCtc}::boolean, ${r.fit}, ${json(r.fitReasons)}::jsonb, ${r.score}::int, ${json(r.skills)}::jsonb, ${json(r.matchedSkills)}::jsonb, ${json(r.missingSkills)}::jsonb)`,
-        ),
+      rows.map(
+        (r) =>
+          sql`(${r.id}, ${r.category}, ${r.track}, ${r.expMin}::int, ${r.expMax}::int, ${r.expFit}::boolean, ${r.salaryMinLpa}::real, ${r.salaryMaxLpa}::real, ${r.salaryBucket}, ${r.mentionsCtc}::boolean, ${r.fit}, ${json(r.fitReasons)}::jsonb, ${r.score}::int, ${json(r.skills)}::jsonb, ${json(r.matchedSkills)}::jsonb, ${json(r.missingSkills)}::jsonb)`,
+      ),
       sql`, `,
     );
     await db.execute(sql`
@@ -236,8 +261,8 @@ export async function rescoreAll(userId: string): Promise<number> {
       FROM (VALUES ${values}) AS v(id, category, track, exp_min, exp_max, exp_fit, salary_min_lpa, salary_max_lpa,
         salary_bucket, mentions_ctc, fit, fit_reasons, score, skills, matched_skills, missing_skills)
       WHERE j.id = v.id AND j.user_id = ${userId}`);
+    await nextTurn();
   }
-  return all.length;
 }
 
 /**
