@@ -338,7 +338,7 @@ async function doFetch(userId: string, force: boolean, signal: AbortSignal): Pro
     const notify =
       force && tried.length > 0 && failed.length === tried.length
         ? notifyFetchFailed(userId, `Couldn't reach ${failed.join(", ")}.`)
-        : notifyNewJobs(userId, newJobs, { manual: force, failed });
+        : notifyNewJobs(userId, newJobs, { failed });
     await notify.catch((e) => console.error("[push]", e));
   }
   return { startedAt: startedAt.toISOString(), inserted: newJobs.length, sources: results, cancelled: signal.aborted };

@@ -147,48 +147,38 @@ async function logPush(userId: string, entry: PushLogEntry) {
   await setState(userId, "pushLog", [entry, ...(await getPushLog(userId))].slice(0, 20)).catch(() => {});
 }
 
+/** "10 jobs ready, 5 to look into": the whole notification. Either part is left out when it is zero. */
+export function countsText(ready: number, check: number): string {
+  const jobs = (n: number) => `${n} job${n === 1 ? "" : "s"}`;
+  if (ready && check) return `${jobs(ready)} ready, ${check} to look into`;
+  if (ready) return `${jobs(ready)} ready`;
+  return check ? `${jobs(check)} to look into` : "No new jobs for you";
+}
+
 /**
- * After every fetch, to that person only, at any hour (there are no quiet hours):
- *  - Automatic fetch: "Automatic fetch · 3 new jobs worth a look", "· no new jobs",
- *    "· 24 new jobs, none for you yet", so you know it ran.
- *  - Their own "Fetch now" (`manual`): "Fetch finished · …".
- * `failed`: sources that couldn't be reached this time, so a quiet result isn't mistaken for "nothing new".
+ * After every fetch (automatic, or their own "Fetch now"), to that person only, at any hour: just how
+ * many of the jobs it found are ready to apply and how many need a look. Sent even when both are
+ * zero, so you know it ran. `failed`: sources that couldn't be reached this time, so a quiet result
+ * isn't mistaken for "nothing new".
  */
-export async function notifyNewJobs(userId: string, found: Job[], opts: { manual?: boolean; failed?: string[] } = {}): Promise<void> {
+export async function notifyNewJobs(userId: string, found: Job[], opts: { failed?: string[] } = {}): Promise<void> {
   if (!(await getPushSubs(userId)).length) return;
-  const mode = await getPushMode(userId);
-  const wanted = (j: Pick<Job, "fit">) => (mode === "ready" ? j.fit === "fit" : j.fit !== "no");
-  // Ready-to-apply first, then by score.
-  const jobs = found.filter(wanted).sort((a, b) => (a.fit === b.fit ? b.score - a.score : a.fit === "fit" ? -1 : 1));
+  const ready = found.filter((j) => j.fit === "fit");
+  // "Only jobs ready to apply" in Settings leaves out the ones to look into.
+  const check = (await getPushMode(userId)) === "ready" ? [] : found.filter((j) => j.fit === "check");
+  const jobs = [...ready, ...check];
 
-  const prefix = opts.manual ? "Fetch finished" : "Automatic fetch";
-  const failedLine = opts.failed?.length ? `Couldn't reach ${opts.failed.join(", ")}.` : "";
-  const plural = (k: number) => (k === 1 ? "" : "s");
-  const n = jobs.length;
-
-  if (!n) {
-    const others = found.length; // new this time, but all ruled out for you
-    const title = others ? `${prefix} · ${others} new job${plural(others)}, none for you yet` : `${prefix} · no new jobs`;
-    const why = !others
-      ? "Nothing new since the last check."
-      : mode === "ready"
-        ? "None are ready to apply yet."
-        : "All were ruled out: too senior, not a tech role, or below your salary floor.";
-    const url = failedLine ? "/settings" : others ? "/jobs?sort=recent&fit=all" : "/jobs";
-    await sendPush(userId, { title, body: [why, failedLine].filter(Boolean).join("\n"), url });
-    return;
-  }
-
-  const ready = jobs.filter((j) => j.fit === "fit").length;
-  const count =
-    mode === "ready" || ready === n
-      ? `${n} new job${plural(n)} ready to apply`
-      : `${n} new job${plural(n)} worth a look${ready ? ` · ${ready} ready to apply` : ""}`;
-  const lines = jobs.slice(0, 3).map((j) => `${j.title} · ${j.company}${j.score ? ` (${j.score}%)` : ""}`);
-  if (n > 3) lines.push(`+${n - 3} more`);
-  if (failedLine) lines.push(failedLine);
-  const url = n === 1 ? `/jobs/${jobs[0].id}` : ready ? "/jobs?sort=recent" : "/jobs?sort=recent&fit=check";
-  await sendPush(userId, { title: `${prefix} · ${count}`, body: lines.join("\n"), url });
+  const body = opts.failed?.length ? `Couldn't reach ${opts.failed.join(", ")}.` : "";
+  const url = !jobs.length
+    ? body
+      ? "/settings"
+      : "/jobs"
+    : jobs.length === 1
+      ? `/jobs/${jobs[0].id}`
+      : ready.length
+        ? "/jobs?sort=recent"
+        : "/jobs?sort=recent&fit=check";
+  await sendPush(userId, { title: countsText(ready.length, check.length), body, url });
 }
 
 /** Your own "Fetch now" didn't work. Opens Settings, where Recent fetches shows what failed. */

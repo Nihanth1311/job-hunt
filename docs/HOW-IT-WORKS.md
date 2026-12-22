@@ -323,8 +323,9 @@ entry below. **Settings → Recent fetches** shows when each alarm clock last ar
 - **Why the Home Screen app?** Apple only allows web notifications for sites installed to the
   Home Screen. That needs a *web app manifest* ([manifest.ts](../src/app/manifest.ts)) and an
   icon, which is why the old bookmark didn't work and the new orange "JH" icon does.
-- **Rules**: every automatic fetch → a notification, day and night, even "no new jobs", so you
-  know it ran. Your own "Fetch now" → always tells you it finished or failed, and only you.
+- **Text**: only the counts, e.g. "10 jobs ready, 5 to look into". Tap it to see the jobs.
+- **Rules**: every automatic fetch → a notification, day and night, even "No new jobs for you", so
+  you know it ran. Your own "Fetch now" → always tells you it finished or failed, and only you.
 
 ---
 
