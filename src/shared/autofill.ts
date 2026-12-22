@@ -489,6 +489,13 @@ function enoughYears(c: Ctx): Answer {
   return have >= need ? "Yes" : "No";
 }
 
+/** Your phone's country code, "+91": from the number itself, else from your country. */
+export function dialCodeOf(contact: Contact): string {
+  const own = contact.phone.trim().match(/^(?:\+|00)(\d{1,3})(?=[\s-]|\d{10}$)/)?.[1];
+  return `+${own ?? (DIAL[contact.country.toLowerCase()] ?? "91")}`;
+}
+const DIAL: Record<string, string> = { india: "91", "united states": "1", usa: "1", "united kingdom": "44", singapore: "65", "united arab emirates": "971", canada: "1", australia: "61", germany: "49" };
+
 /** First match wins. Patterns run on normQuestion(label). */
 const RULES: Rule[] = [
   // Never filled: hidden traps for bots, and optional fields that are better left empty.
@@ -500,7 +507,8 @@ const RULES: Rule[] = [
   P(/\blast name|surname|family name/, "lastName"),
   P(/^(full |legal |your )?name$|^name (as|in) |full name|legal name|^your name\b/, "fullName"),
   P(/e ?mail/, "email"),
-  P(/country code|phone code|dial code/, "country"),
+  // "India (+91)": matches a list of countries with codes, or of bare codes ("+91"); a text box gets "+91" (see fill).
+  P(/country code|phone code|dial code|calling code|isd code/, (c) => `${c.contact.country} (${dialCodeOf(c.contact)})`),
   P(/device type|phone type/, () => "Mobile"),
   B(/address line 1|street address|^address$|(current|home|residential) address/, "addressLine1"),
   B(/postal|zip|pin ?code/, "postalCode"),
@@ -793,9 +801,16 @@ export function pickOption(answer: string, options: string[]): string | null {
     const inRange = pickRange(n, opts);
     if (inRange) return inRange;
   }
-  const starts = n === null ? opts.find((o) => simple(o).startsWith(a) || a.startsWith(simple(o))) : undefined;
+  // A state named in full where the form lists codes ("Andhra Pradesh" → "AP", never "AN").
+  const code = STATE_CODES[a];
+  if (code) {
+    const coded = opts.find((o) => { const so = simple(o); return so === code || so.startsWith(`${code} `) || so.endsWith(` ${code}`); });
+    if (coded) return coded;
+  }
+  // Starts the same. A short option ("AN", "IT") is never taken because your answer begins with it.
+  const starts = n === null ? opts.find((o) => simple(o).startsWith(a) || (simple(o).length >= 4 && a.startsWith(simple(o)))) : undefined;
   if (starts) return starts;
-  const inside = opts.filter((o) => simple(o).includes(a) || a.includes(simple(o)));
+  const inside = opts.filter((o) => simple(o).includes(a) || (simple(o).length >= 4 && a.includes(simple(o))));
   if (inside.length === 1) return inside[0];
   // Numbers in other words: the option holding your number.
   const num = a.match(/\d+(\.\d+)?/)?.[0];
@@ -843,6 +858,16 @@ function pickRange(n: number, opts: string[]): string | null {
   // Otherwise the tightest ("Within 30 days" rather than "Within 60 days" for 30).
   return holds.sort((x, y) => x.hi - x.lo - (y.hi - y.lo))[0].o;
 }
+
+/** India's states and union territories by name, with the codes forms list them by. */
+const STATE_CODES: Record<string, string> = {
+  "andhra pradesh": "ap", "arunachal pradesh": "ar", assam: "as", bihar: "br", chhattisgarh: "cg", goa: "ga", gujarat: "gj",
+  haryana: "hr", "himachal pradesh": "hp", jharkhand: "jh", karnataka: "ka", kerala: "kl", "madhya pradesh": "mp",
+  maharashtra: "mh", manipur: "mn", meghalaya: "ml", mizoram: "mz", nagaland: "nl", odisha: "od", orissa: "or", punjab: "pb",
+  rajasthan: "rj", sikkim: "sk", "tamil nadu": "tn", telangana: "ts", tripura: "tr", "uttar pradesh": "up", uttarakhand: "uk",
+  "west bengal": "wb", "andaman and nicobar islands": "an", chandigarh: "ch", "dadra and nagar haveli and daman and diu": "dh",
+  delhi: "dl", "new delhi": "dl", "jammu and kashmir": "jk", ladakh: "la", lakshadweep: "ld", puducherry: "py", pondicherry: "py",
+};
 
 /** Answers that forms word differently. Order matters: the more specific groups come first. */
 const SAME_THING = [

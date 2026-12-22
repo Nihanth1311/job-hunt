@@ -2,7 +2,7 @@
 // fit it to the field (a dropdown's own wording, a radio button), and put it in. What it can't
 // answer, or mustn't (agreements), goes back to you on the site. It never presses Submit.
 
-import { answerOf, decide, pickOption, type AutofillQuestion, type AutofillReport, type Contact, type Decision, type HelperTask } from "../src/shared/autofill";
+import { answerOf, decide, dialCodeOf, pickOption, type AutofillQuestion, type AutofillReport, type Contact, type Decision, type HelperTask } from "../src/shared/autofill";
 import { fieldSel, type Driver } from "./driver";
 import { fillSmartRecruiters } from "./smartrecruiters";
 import type { EntryKind, FormField } from "./scan";
@@ -119,7 +119,8 @@ export async function fillForm(d: Driver, task: HelperTask, opts: FillOptions = 
     const todo = fields.filter((f) => !done.has(f.id));
     if (!todo.length) break;
     const plan = planEntries(fields, task);
-    const dialCode = fields.some((x) => /country code|dial code|phone code/i.test(x.label));
+    // A country-code box: named so, or a list labelled "Phone Number" beside the number's own box (Oracle).
+    const dialCode = fields.some((x) => /country code|dial code|phone code/i.test(x.label) || isPhoneCodeList(x));
     for (const f of todo) {
       done.add(f.id);
       await fillField(d, f, ctx, filled, questions, notes, !!opts.firstVisit, plan, dialCode);
@@ -185,6 +186,10 @@ async function fillField(
     ans = decide(label, ctx);
     // The form picks the country code in its own box (+91): the number goes in without it.
     if (dialCode && ans.value && f.kind === "text" && /phone|mobile/i.test(label) && !/code/i.test(label)) ans = { ...ans, value: localNumber(ans.value) };
+    // A list labelled "Phone Number" is the country code (the number has its own box): "India (+91)".
+    if (isPhoneCodeList(f)) ans = { value: `${ctx.contact.country} (${dialCodeOf(ctx.contact)})`, from: "profile" };
+    // A country-code text box takes just "+91", not "India (+91)".
+    if (ans.value && f.kind === "text" && /country code|phone code|dial code|calling code|isd code/i.test(label)) ans = { ...ans, value: dialCodeOf(ctx.contact) };
   }
   if (ans.skip) {
     // Left empty on purpose (race, middle name…); if the form insists, it's your call.
@@ -256,6 +261,9 @@ async function settled(d: Driver, minMs: number, maxMs: number): Promise<FormFie
   }
   return fields;
 }
+
+/** A dropdown labelled like a phone number: on Oracle and others, that's the country code beside the number. */
+const isPhoneCodeList = (f: FormField) => (f.kind === "combobox" || f.kind === "select") && /phone|mobile/i.test(f.label) && !/type|device|extension/i.test(f.label);
 
 /** "+91 98480 22338" or "+919848022338" → "98480 22338" / "9848022338": the number without its country code. */
 export function localNumber(phone: string): string {
@@ -613,8 +621,8 @@ async function pickInDropdown(d: Driver, f: FormField, answer: string, options: 
     await d.click(sel).catch(() => {});
     await d.fill(sel, "");
     await d.typeInto(sel, answer.slice(0, 40));
-    // Suggestions arrive when they arrive: take them as soon as they're there.
-    opts = await readOptions(d, f, 1500);
+    // Suggestions arrive when they arrive (Oracle's PIN codes ask its server): take them as soon as they're there.
+    opts = await readOptions(d, f, 3000);
     if (!opts.length) {
       // Workday's search boxes search when you press Enter.
       await d.key("Enter");

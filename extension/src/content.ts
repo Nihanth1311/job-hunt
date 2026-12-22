@@ -33,6 +33,11 @@ let run: RunState | null = null;
  * is filled only where it's new: nothing is typed or attached twice.
  */
 const pageMemo = new Map<string, { handled: Set<string>; resume: boolean }>();
+/** Pages of this form you've moved on from, by heading and first questions (some sites use one heading for every page). */
+const passedPages = new Set<string>();
+/** Pages looked at once already: answers the site put in are replaced only on the first look. */
+const seenPages = new Set<string>();
+let currentPage = "";
 
 /**
  * Every box on the pages autofill filled, by the form's mark on it (data-jh): its question, and what
@@ -302,8 +307,14 @@ async function step(): Promise<boolean> {
   }
 
   const stepName = s.step || s.heading || `Page ${run.pages.length + 1}`;
-  const firstVisit = !run.pages.includes(stepName);
-  if (firstVisit) run.pages.push(stepName);
+  if (!run.pages.includes(stepName)) run.pages.push(stepName);
+  const pageId = `${location.pathname}::${stepName}::${fields.slice(0, 3).map((f) => f.label).join("|")}`;
+  if (currentPage && currentPage !== pageId) passedPages.add(currentPage);
+  currentPage = pageId;
+  // Back on a page you'd already left (Back, or the site's step list): never pressed onward.
+  const cameBack = passedPages.has(pageId);
+  const firstVisit = !seenPages.has(pageId);
+  seenPages.add(pageId);
   const multipage = !task.platform || MULTI_PAGE.includes(task.platform);
   const key = `${location.origin}${location.pathname}::${stepName}`;
   const memo = pageMemo.get(key) ?? { handled: new Set<string>(), resume: false };
@@ -349,6 +360,12 @@ async function step(): Promise<boolean> {
   }
   if (next.kind === "none") {
     await say("waiting", `Filled “${stepName}”. Couldn't find a Next button: move on yourself, and the next page fills by itself.`, report);
+    return false;
+  }
+  // A page you came back to (Back, or the site's step list): you're checking or fixing it, so it
+  // is never left for you. Pressing Next here would push you forward again every time.
+  if (cameBack) {
+    await say("waiting", `Back on “${stepName}”. Change what you like, then press ${next.text || "Next"} yourself; new pages still fill by themselves.`, report);
     return false;
   }
   if (!autoNext || run.pages.length >= MAX_PAGES) {
