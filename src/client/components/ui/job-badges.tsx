@@ -24,6 +24,7 @@ export function TrackBadge({ track }: { track: string }) {
   return <Badge tone="accent">{TRACK_LABEL[track as Track] ?? track} resume</Badge>;
 }
 
+/** The salary, when the job gives one; nothing otherwise. */
 export function SalaryBadge({
   min,
   max,
@@ -38,7 +39,7 @@ export function SalaryBadge({
   ctc?: boolean;
 }) {
   const label = salaryLabel(min, max);
-  if (!label) return <Badge tone="neutral">Salary not shown</Badge>;
+  if (!label) return null;
   return (
     <Badge tone={bucket === "meets" ? "good" : bucket === "possible" ? "warn" : "bad"}>
       {estimated ? "~" : ""}
