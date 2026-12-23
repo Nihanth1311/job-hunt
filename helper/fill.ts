@@ -46,6 +46,8 @@ export interface FillOptions {
 
 const RESUME = /resume|\bcv\b|curriculum/i;
 const COVER = /cover ?letter/i;
+/** Upload boxes for something other than the resume. */
+const NOT_RESUME = /cover ?letter|transcript|marksheet|photo|picture|headshot|passport|aadhaar|\bpan\b|identity|id proof|certificate|portfolio|writing sample|work sample|payslip|offer letter|relieving/i;
 const AUTOFILL_BOX = /autofill from resume|autofill with resume|parse your resume|upload your resume here to autofill|apply-with-resume/i;
 /** SmartRecruiters' "Easy Apply" box, which reads a resume to fill the form (its component's name, from the reader). */
 const SR_READER = /\boc-apply-with-resume\b/;
@@ -95,13 +97,16 @@ export async function fillForm(d: Driver, task: HelperTask, opts: FillOptions = 
   // those sections are filled from your Profile below (smartrecruiters.ts).
   files = files.filter((f) => !SR_READER.test(f.context ?? ""));
   let resumeField = files.find((f) => RESUME.test(`${f.label} ${f.context}`) && (opts.multipage || !AUTOFILL_BOX.test(f.context ?? "")));
-  // Workday's first page ("Autofill with Resume") has one unnamed upload box: that's the resume.
-  if (!resumeField && opts.multipage && files.length === 1) resumeField = files[0];
+  // One upload box that isn't named for something else ("Upload file", "Attachments", Workday's
+  // "Autofill with Resume"): that's where the resume goes.
+  if (!resumeField && files.length === 1 && !NOT_RESUME.test(`${files[0].label} ${files[0].context}`) && (opts.multipage || !AUTOFILL_BOX.test(files[0].context ?? ""))) resumeField = files[0];
   const wantResume =
     resumeField && !resumeField.hasFile && !opts.resumeHere && !opts.handled?.has(resumeField.id) && !(opts.resumeDone && !resumeField.required);
   let uploaded = false;
   if (!wantResume) {
     if (!resumeField && !opts.multipage) notes.push("No resume upload on this form.");
+  } else if (!d.resumeName) {
+    notes.push("No resume was chosen for this job, so none was attached. Pick one under Autofill on the job's page, or attach it in Chrome.");
   } else if (d.resumeName && opts.noUpload) {
     notes.push("Test mode (HELPER_NO_UPLOAD): the resume wasn't attached.");
   } else if (d.resumeName && resumeField) {
@@ -129,6 +134,7 @@ export async function fillForm(d: Driver, task: HelperTask, opts: FillOptions = 
     const todo = fields.filter((f) => !done.has(f.id));
     if (!todo.length) break;
     const plan = planEntries(fields, task);
+    plan.loose = looseWorkEntries(fields);
     // A country-code box: named so, or a list labelled "Phone Number" beside the number's own box (Oracle).
     const dialCode = fields.some((x) => /country code|dial code|phone code/i.test(x.label) || isPhoneCodeList(x));
     for (const f of todo) {
@@ -179,10 +185,16 @@ async function fillField(
       questions.push({ field: f.id, label: COVER.test(`${f.label} ${f.context}`) ? "Cover letter (attach it in Chrome)" : `${label} (attach it in Chrome)`, kind: "file", required: true, manual: true });
     return;
   }
-  const correctable = replacePrefilled && ((REPLACEABLE.has(f.kind) && !f.prompt && !f.inSection) || jobFieldToCorrect(f, plan));
+  // "I currently work here" ticked by the site on an earlier job: corrected on the first visit.
+  const correctable = replacePrefilled && ((REPLACEABLE.has(f.kind) && !f.prompt && !f.inSection) || jobFieldToCorrect(f, plan) || plan.loose?.get(f.id)?.part === "current");
   if (f.value && !correctable) return; // already answered: never overwrite
   let ans: Decision;
-  if (f.inSection) {
+  const loose = plan.loose?.get(f.id);
+  const looseAnswer = loose ? looseWorkAnswer(f, loose, ctx.bank.fields) : null;
+  if (looseAnswer === SKIP_ENTRY) return;
+  if (looseAnswer !== null) {
+    ans = { value: looseAnswer, from: "bank" };
+  } else if (f.inSection) {
     // Workday's entries: your jobs in Work Experience, your degree in Education 1, your languages
     // and links; anything else still required is yours to fill in Chrome.
     const v = entryAnswer(f, ctx.bank.fields, ctx.contact.city, plan);
@@ -233,6 +245,11 @@ async function fillField(
     const side = usSide(options, ctx.contact.country);
     if (side) ans = { ...ans, value: side };
   }
+  // A State list of US states (or another country's) without yours: "N/A" / "Not applicable" / "Outside US".
+  if (options?.length && /\b(state|province|region)\b/i.test(label) && !pickOption(ans.value ?? "", options)) {
+    const none = options.find((o) => /^(n\/?a|not applicable|none|outside (of )?(the )?(us|u\.s\.|usa|united states)|non[- ]us|international|other)\b/i.test(o.trim()));
+    if (none) ans = { ...ans, value: none };
+  }
   // A required list offering one choice ("Preferred Location: Vadodara", the job's own city): that one.
   if ((f.kind === "select" || f.kind === "radio" || f.kind === "combobox") && f.required && options?.length === 1 && !pickOption(ans.value ?? "", options)) {
     ans = { ...ans, value: options[0] };
@@ -242,7 +259,11 @@ async function fillField(
     ans = { ...ans, value: "No" };
   }
   try {
-    const shown = await put(d, f, ans.value ?? "", options ?? []);
+    let shown = await put(d, f, ans.value ?? "", options ?? []);
+    if (shown && (f.kind === "text" || f.kind === "textarea") && !(await d.value(fieldSel(f)).catch(() => shown))?.trim()) {
+      // The page wiped it on leaving the box: a search that keeps only a suggestion you pick.
+      shown = await pickInDropdown(d, { ...f, kind: "combobox", prompt: true }, ans.value ?? "", []).catch(() => null);
+    }
     if (shown) filled.push({ label, value: short(shown) });
     else questions.push({ field: f.id, label, kind: f.kind, required: f.required, options: options?.length ? options : undefined });
   } catch (e) {
@@ -331,6 +352,89 @@ function entriesWanted(task: HelperTask): Record<EntryKind, number> {
 export interface EntryPlan {
   work: Map<string, Job>;
   websites: Map<string, string>;
+  /** Work-history fields outside Workday's entries (Oracle, SuccessFactors, career sites): field id → which part, and which of your jobs (0 = current). */
+  loose?: Map<string, { part: WorkPart; job: number }>;
+}
+
+type WorkPart = "company" | "title" | "from" | "to" | "current" | "location" | "description";
+
+/** A heading over a work-history entry: "Work Experience", "Employment History", "Experience 2", "Current Employer". */
+const WORK_HEADING = /\b(work|employment|professional|job|career|relevant) (experience|history|details)\b|^(work )?experience\b|^employment\b|\bemploy(er|ment) (details|information|\d)|\b(previous|current|past) (employ(er|ment)|jobs?|company)\b|^experience \d/i;
+
+/** What a field in a work-history entry asks for, from its label (and kind: only a tick box or Yes/No is "current"). */
+function workPart(f: FormField): WorkPart | null {
+  const l = f.label.toLowerCase();
+  const toggle = f.kind === "checkbox" || f.kind === "radio" || f.kind === "select" || (f.kind === "combobox" && !f.prompt);
+  if (toggle && /currently|current (job|role|position|employer|company)|^current$|^present\b|present (job|employer)|till date|to date|still (work|employ)/.test(l)) return "current";
+  if (/description|responsibilit|summary|achievement|duties/.test(l)) return "description";
+  // Questions about the job, not its details: "Reason for leaving", "Why do you want to leave?", "Notice period", pay.
+  if (/reason|\bwhy\b|notice|salary|ctc|compensation|pay\b|manager|supervisor|reference|contact|phone|email|industry|type of/.test(l)) return null;
+  if (/\b(start|from|joining|joined|began)\b|date started|since/.test(l)) return "from";
+  if (/\b(end|to|until|leaving|left|relieving)\b|date ended/.test(l)) return "to";
+  if (/location|\bcity\b|country|state/.test(l)) return "location";
+  if (/company|employer|organi[sz]ation|\bfirm\b/.test(l)) return "company";
+  if (/title|designation|position|\brole\b/.test(l)) return "title";
+  return null;
+}
+
+/**
+ * Work-history fields that aren't in Workday's entries, by the heading they sit under. Entries
+ * repeat the same questions, so the first "Employer Name" is your current job, the second your
+ * previous one, in the order of Profile → Application answers (current job, then earlier jobs).
+ */
+function looseWorkEntries(fields: FormField[]): Map<string, { part: WorkPart; job: number }> {
+  const out = new Map<string, { part: WorkPart; job: number }>();
+  // A question asked again starts the next entry (a second "Employer Name" is your previous job).
+  let job = 0;
+  const inEntry = new Set<string>();
+  for (const f of fields) {
+    if (f.inSection || f.kind === "file" || !WORK_HEADING.test(f.heading ?? "")) continue;
+    const part = workPart(f);
+    if (!part) continue;
+    // Month and year in separate boxes are separate questions of the same entry.
+    const key = `${part}:${/month/i.test(f.label) ? "m" : /year/i.test(f.label) ? "y" : ""}`;
+    if (inEntry.has(key)) {
+      job++;
+      inEntry.clear();
+    }
+    inEntry.add(key);
+    out.set(f.id, { part, job });
+  }
+  return out;
+}
+
+/** The answer for a work-history field outside Workday: your job's company, title, dates, "currently work here". */
+function looseWorkAnswer(f: FormField, loose: { part: WorkPart; job: number }, fields: Record<string, string>): string | null {
+  const job = jobsOf(fields)[loose.job];
+  if (!job) return SKIP_ENTRY; // more entries on the form than jobs in your answers: left empty
+  const date = (v: string) => {
+    if (!v) return null;
+    if (/month/i.test(f.label)) return monthName(v);
+    if (/year/i.test(f.label)) return v.match(/\b(19|20)\d{2}\b/)?.[0] ?? null;
+    return v;
+  };
+  switch (loose.part) {
+    case "current":
+      return job.current ? "Yes" : "No";
+    case "company":
+      return job.company || null;
+    case "title":
+      return job.title || null;
+    case "from":
+      return date(job.from);
+    case "to":
+      return job.current ? SKIP_ENTRY : date(job.to);
+    case "location":
+      return job.location || SKIP_ENTRY;
+    case "description":
+      return SKIP_ENTRY;
+  }
+}
+
+/** "Aug 2026" → "August". */
+function monthName(v: string): string | null {
+  const at = Date.parse(/^\d{4}$/.test(v.trim()) ? `Jan ${v}` : v);
+  return Number.isNaN(at) ? null : new Date(at).toLocaleString("en-US", { month: "long" });
 }
 
 const entryOf = (f: FormField) => f.label.split(" › ")[0];
@@ -411,7 +515,10 @@ function jobFieldToCorrect(f: FormField, plan: EntryPlan): boolean {
 
 /** The entries open now, by kind: "Work Experience 1", "Languages 2"… */
 function entriesOpen(fields: FormField[], kind: EntryKind): number {
-  return new Set(fields.filter((f) => f.inSection === kind).map((f) => f.label.split(" › ")[0])).size;
+  const workday = new Set(fields.filter((f) => f.inSection === kind).map((f) => f.label.split(" › ")[0])).size;
+  // Work history outside Workday (Oracle's "Add Experience"): the entries the headings show.
+  const loose = kind === "work" ? new Set([...looseWorkEntries(fields).values()].map((e) => e.job)).size : 0;
+  return Math.max(workday, loose);
 }
 
 /**

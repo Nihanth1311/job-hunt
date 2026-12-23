@@ -1344,3 +1344,37 @@ software engineer), Claude writing the resume and the app scoring it, unchanged:
 JFrog's 92 is its ceiling: it asks 1+ years and the resume's dates give 0.7 (internships count
 half), so Experience stops at 12/20. Haiku declines to write tools you haven't used into your job
 history with either prompt (35-81), so use Sonnet or Opus on claude.ai.
+
+### Autofill: work history outside Workday, search boxes, and answers that were wrong
+**Problem:** Tested by running the extension's own fill code (its DOM driver and `fillForm`) on
+live forms in headless Chrome, never submitting:
+- **Work history outside Workday** (Oracle, SuccessFactors, career sites) was read as loose
+  questions: "Employer Name", "Job Title" and "I currently work here" had no answer, every entry
+  got the same job, and an entry's "Start Date" got your *joining* date. Oracle's "Add Experience"
+  button was never pressed.
+- **Lever's "Current location"** was typed in and reported filled, but Lever wipes text that isn't
+  picked from its suggestions, so it stayed empty.
+- **Wrong answers:** "Are you currently working at New Relic?" → Yes (it only checked that you have
+  a job); "Do you meet the Basic/Preferred Qualifications?" → "B.Tech" (read as your degree).
+- **Missed:** "highest level of education" (B.Tech vs "Bachelor's Degree"), "5 or greater years",
+  "compensation expectations", a US-only State list (needs N/A), "city and state", "based on the
+  East coast", a lone upload box not named "resume".
+
+**Change:**
+- [scan.ts](../helper/scan.ts): every field carries the **heading** it sits under; text boxes that
+  search as you type (Lever's location, `aria-autocomplete`) are read as dropdowns; "Add
+  Experience" / "Add Employment" buttons are pressed like Workday's Add.
+- [fill.ts](../helper/fill.ts): fields under a work-history heading are entries. A repeated question
+  starts the next entry, so entry 1 gets your current job (Solytics Partners, Associate Software
+  Engineer, 08/2026, **"I currently work here" ticked**, no end date), entry 2 the next job in Profile →
+  Application answers, with dates in the box's own format (MM/YYYY, month and year lists). A box the
+  site ticked on an older job is unticked. After filling a text box it checks the text stayed;
+  if the page wiped it, it picks from the suggestions instead, or lists it for you rather than
+  claiming it was filled. One upload box not named for something else gets the resume, and a run
+  with no resume chosen says so.
+- [autofill.ts](../src/shared/autofill.ts): the rules above.
+
+**Tested:** Greenhouse (JFrog, its embedded form, New Relic, Zscaler, GitLab, Appian, Anthropic),
+Lever (CRED), Ashby (Atlan) and two local Oracle-style pages: resume attached on every one; what's
+left is essays, agreements and questions only you can answer. SmartRecruiters blocks headless
+browsers, and Workday and Oracle need your sign-in, so those weren't run end to end here.

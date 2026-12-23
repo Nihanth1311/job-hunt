@@ -159,6 +159,16 @@ export const scan = () => (() => {
     const g = el.closest('[role=group][aria-labelledby$="-section"]');
     return g && /work-?(experience|history)|employment|education|language|skill|website/i.test(g.getAttribute("aria-labelledby") || "") ? g : null;
   };
+  // The heading a question sits under ("Work Experience", "Education"): the last one above it in
+  // the nearest block that has one. Tells a work-history entry's "Start Date" from "When can you start?".
+  const HEADS = "h1, h2, h3, h4, h5, h6, legend, [role=heading]";
+  const headingOf = (el) => {
+    for (let p = el.parentElement, i = 0; p && p !== document.body && i < 14; p = p.parentElement, i++) {
+      const above = [...p.querySelectorAll(HEADS)].filter((h) => !h.contains(el) && h.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING && txt(h));
+      if (above.length) return txt(above[above.length - 1]).slice(0, 100);
+    }
+    return "";
+  };
   const panelOf = (el) => {
     const p = el.closest('[role=group][aria-labelledby$="-panel"]');
     return p ? txt(p.querySelector("h5, h4, h3")) : "";
@@ -175,7 +185,7 @@ export const scan = () => (() => {
     const sectionId = section ? section.getAttribute("aria-labelledby") || "" : "";
     const sectionKind = !section ? "" : /work|employment/i.test(sectionId) ? "work" : /education/i.test(sectionId) ? "education" : /language/i.test(sectionId) ? "languages" : /website/i.test(sectionId) ? "websites" : "other";
     const panel = section ? panelOf(el) : "";
-    const add = (o) => out.push(section ? { ...o, inSection: sectionKind, label: (panel ? panel + " › " : "") + o.label } : o);
+    const add = (o) => out.push(section ? { ...o, inSection: sectionKind, label: (panel ? panel + " › " : "") + o.label } : { ...o, heading: headingOf(el) });
 
     // Workday's dates: separate Month / Day / Year boxes, one question.
     const dateId = el.getAttribute("data-automation-id") || "";
@@ -356,6 +366,12 @@ export const scan = () => (() => {
       add({ id: tag(el), kind: "date", label: l.text, required, value: (el.value || "").trim(), dateFormat: type === "date" ? "YYYY-MM-DD" : placeholder.toUpperCase() });
       continue;
     }
+    // A text box that searches as you type and keeps only a suggestion you pick (Lever's
+    // "Current location", place finders): a dropdown, or the text is wiped when you leave it.
+    if (el.tagName === "INPUT" && (el.matches("input.location-input") || /^(list|both)$/.test(el.getAttribute("aria-autocomplete") || ""))) {
+      add({ id: tag(el), kind: "combobox", label: l.text, required, value: (el.value || "").trim(), prompt: true });
+      continue;
+    }
     const kind = el.tagName === "TEXTAREA" ? "textarea" : type === "number" ? "number" : "text";
     add({ id: tag(el), kind, label: l.text, required, value: (el.value || "").trim() });
   }
@@ -371,9 +387,13 @@ export const adds = () => (() => {
   const out = [];
   for (const b of document.querySelectorAll("button, [role=button]")) {
     if (!vis(b) || b.disabled) continue;
-    if (b.getAttribute("data-automation-id") !== "add-button" && !/^add( another)?$/i.test(txt(b))) continue;
-    // Which section: the group it sits in, or else the nearest heading above it.
-    let name = "";
+    // Workday's "Add", and the "Add Experience" / "+ Add Employment" buttons of Oracle and career sites.
+    const words = txt(b).replace(/^[+\s]+/, "");
+    // Only work history is filled outside Workday's entries, so only its button is pressed there.
+    const named = /^add (an? )?(another |more |new )?((work |job |professional )?experience|employment( history)?|job|position)s?$/i.test(words);
+    if (b.getAttribute("data-automation-id") !== "add-button" && !/^add( another)?$/i.test(words) && !named) continue;
+    // Which section: the button's own words, the group it sits in, or else the nearest heading above it.
+    let name = named ? "work" : "";
     const g = b.closest("[role=group][aria-labelledby]");
     if (g) {
       const id = g.getAttribute("aria-labelledby");

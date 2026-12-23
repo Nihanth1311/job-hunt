@@ -387,7 +387,7 @@ export const SKIP = Symbol("skip");
 export type Answer = string | typeof SKIP | null;
 
 /** `text`: the question itself (normalised), for rules that compare it with your answers ("located in London?"). */
-type Ctx = { contact: Contact; fields: AnswerFields; text: string };
+type Ctx = { contact: Contact; fields: AnswerFields; text: string; company: string };
 type Rule = { re: RegExp; pick: (c: Ctx) => Answer; from: "profile" | "bank" };
 
 /** From About you. */
@@ -449,7 +449,7 @@ function yourPlaces(c: Ctx): string[] {
 
 /** "Are you located in the US?" / "based out of Bangalore?": Yes when the place is yours, else No. */
 function locatedIn(c: Ctx): Answer {
-  const m = c.text.match(/\b(?:located|based|living|live|reside|residing)\b(?: out)?(?: of| in| within)? (?:the )?(.+)$/);
+  const m = c.text.match(/\b(?:located|based|living|live|reside|residing)\b(?: out)?(?: of| in| within| on| at| near)? (?:the )?(.+)$/);
   if (!m) return null;
   const place = m[1].replace(/\b(currently|right now|at the moment|or equivalent|timezone|time zone|area|region)\b/g, " ").trim();
   if (!place) return null;
@@ -483,7 +483,7 @@ function workInCountry(c: Ctx, kind: "authorized" | "sponsorship"): Answer {
 
 /** "Do you have 4+ years of … experience?": Yes when your years reach it, else No. */
 function enoughYears(c: Ctx): Answer {
-  const need = Number(c.text.match(/(\d+(?:\.\d+)?)\s*\+?\s*(?:or more )?years?/)?.[1]);
+  const need = Number(c.text.match(/(\d+(?:\.\d+)?)\s*\+?\s*(?:or (?:more|greater|above|over) )?years?/)?.[1]);
   const have = Number((c.contact.yearsExperience || "").match(/\d+(\.\d+)?/)?.[0]);
   if (Number.isNaN(need) || Number.isNaN(have)) return null;
   return have >= need ? "Yes" : "No";
@@ -544,6 +544,10 @@ const RULES: Rule[] = [
   P(/^i identify as\b|first generation/, () => DECLINE),
   // Military service, any country's ("protected veteran", "ex-serviceman", "Indian Army").
   B(/\bveteran|\barmy\b|\bnavy\b|air force|armed forces|defen[cs]e (forces|services|personnel)|military|ex ?servicem[ae]n/, "armedForces"),
+  // "Do you meet the basic / minimum qualifications?": yes (you apply to jobs that fit). The
+  // preferred ones: "Yes – some" where the form offers it.
+  P(/(meet|have|possess|satisfy|fulfil+) .{0,30}\b(basic|minimum|required|mandatory) (qualifications|requirements)/, () => "Yes"),
+  P(/(meet|have|possess|satisfy|fulfil+) .{0,30}\b(preferred|desired|additional|nice to have) (qualifications|requirements)/, () => "Yes, some"),
   // The usual yes/no questions, worded every way companies word them. Specific before general.
   B(/date of birth|\bdob\b|birth ?date|born on/, "dob"),
   B(/statutory auditor|external auditor|(employed|worked) .{0,60}\b(kpmg|deloitte|pwc|pricewaterhouse|ernst|\bey\b)\b/, "auditorEmployed"),
@@ -571,6 +575,12 @@ const RULES: Rule[] = [
   B(/convicted|criminal|felony|pending (criminal )?charges/, "criminalRecord"),
   B(/background (check|verification|screening)|drug (test|screen)/, "backgroundCheck"),
   B(/\bshifts?\b|night shift|rotational/, "openToShifts"),
+  // "Are you currently working at New Relic?": about this company, not whether you have a job.
+  P(/(currently|presently|now) (employed|working|work) (at|for|with|by|in) \{company\}|(current|existing) \{company\} (employee|staff)/, (c) => {
+    const mine = simple(answerOf(c.fields, "currentCompany") ?? "");
+    const here = simple(c.company);
+    return mine && here && (mine.includes(here) || here.includes(mine)) ? "Yes" : "No";
+  }),
   P(/currently (employed|working)|are you (currently )?employed/, (c) => (answerOf(c.fields, "currentCompany") ? "Yes" : "No")),
   // Workday's "Citizenship Status": the country first, then "Citizen (India)" inside it.
   // "Best describes your current visa status": no visa needed when you're authorised and need no sponsorship.
@@ -600,7 +610,7 @@ const RULES: Rule[] = [
   B(/\b10th\b|class (x|10)\b|\bssc\b|secondary school/, "tenth"),
   B(/\b12th\b|class (xii|12)\b|\bhsc\b|intermediate|higher secondary|pre university|\bpuc\b/, "twelfth"),
   B(/industry/, "industry"),
-  P(/highest (education|qualification|degree)|which stream|education (and|&) (stream|specializ)/, (c) => {
+  P(/highest (level of )?(education|educational qualification|qualification|degree)|which stream|education (and|&) (stream|specializ)/, (c) => {
     const [deg, branch, college] = ["degree", "discipline", "college"].map((k) => answerOf(c.fields, k));
     if (!deg) return null;
     return `${deg}${branch ? ` in ${branch}` : ""}${college ? `, ${college}` : ""}`;
@@ -625,8 +635,8 @@ const RULES: Rule[] = [
   B(/hybrid|on ?site|in office|in person|days (a|per|each) week|come (in)?to (the|our) office|work(ing)? from (the|our|one of our) offices?/, "openToOffice"),
   B(/notice period/, "noticePeriod"),
   B(/(current|present).{0,20}(ctc|compensation|salary|pay|package)/, "currentCtc"),
-  B(/(expected|desired|expectation).{0,20}(ctc|compensation|salary|pay|package)|salary (expectation|requirement)/, "expectedCtc"),
-  P(/^(do|does) you (have|possess) (at least |a minimum of |minimum |over |more than )?\d+(\.\d+)? ?\+? ?(or more )?years?/, enoughYears),
+  B(/(expected|desired|expectation).{0,20}(ctc|compensation|salary|pay|package)|(salary|compensation|pay|ctc) (expectations?|requirements?)/, "expectedCtc"),
+  P(/^(do|does) you (have|possess) (at least |a minimum of |minimum |over |more than )?\d+(\.\d+)? ?\+? ?(or (more|greater|above|over) )?years?/, enoughYears),
   P(/years of (professional |relevant |work |industry )?experience|how many years|(total|overall|relevant) (work )?experience|experience (in )?years/, "yearsExperience"),
   // Greenhouse's education dates, month and year in separate boxes.
   P(/^(start|end|graduation) (date )?(month|year)$/, (c) => {
@@ -652,8 +662,12 @@ const RULES: Rule[] = [
   // Marketing and updates you didn't ask for: no.
   P(/stay up to date|newsletter|marketing (emails?|communications?|messages?)|receiv(e|ing) (sms|text messages?|whatsapp|updates|marketing|job alerts)|job alerts/, () => "No"),
   P(/individual contributor/, () => "Yes"),
-  B(/current or (previous|most recent) employer|current (company|employer|organi[sz]ation)|(most recent|last) (company|employer)|^company( name)?$|^employer$/, "currentCompany"),
-  B(/current or (previous|most recent) (job )?title|current (job )?(title|role|designation)|^title$/, "currentTitle"),
+  B(/current or (previous|most recent) employer|current (company|employer|organi[sz]ation)|(most recent|last) (company|employer)|^(company|employer|organi[sz]ation)( name)?$/, "currentCompany"),
+  B(/current or (previous|most recent) (job )?title|current (job )?(title|role|designation|position)|^(job |position )?title$|^designation$/, "currentTitle"),
+  // A work-history entry's "I currently work here" box (the first entry is your current job: see fill.ts).
+  P(/^(i )?(currently|presently|still) work(ing)? (here|in this (role|position|job))|^i am currently working (here|in this role)/, (c) =>
+    answerOf(c.fields, "currentCompany") ? "Yes" : "No",
+  ),
   B(/school|university|college|institution/, "college"),
   B(/\bc?gpa\b|grade point|percentage/, "cgpa"),
   // "major" as in your subject, not "limits a major life activity" (a disability question).
@@ -661,8 +675,9 @@ const RULES: Rule[] = [
   B(/degree|qualification/, "degree"),
   B(/graduat/, "graduation"),
   // "Are you located in the US?", "based out of Bangalore?", "in a EU timezone?": compared with where you are.
-  P(/^(are|do) you (currently )?(located|based|living|live|reside|residing) (in|out of|within)\b/, locatedIn),
+  P(/^(are|do) you (currently )?(located|based|living|live|reside|residing) (in|out of|within|on|at|near)\b/, locatedIn),
   P(/country/, "country"),
+  P(/\bcity (and|&|,) state\b|\bcity\/state\b/, (c) => [c.contact.city, answerOf(c.fields, "state")].filter(Boolean).join(", ") || null),
   P(/\bcity\b|location|where are you (currently )?(located|based)|where do you (currently )?(live|reside)/, "city"),
   B(/gender|^sex$|\bsex\b/, "gender"),
   B(/disabilit|\bpwb?d\b|differently abled|handicap/, "disability"),
@@ -711,7 +726,7 @@ export function decide(
   for (const text of [...asks, n]) {
     for (const rule of RULES) {
       if (!rule.re.test(text)) continue;
-      const v = rule.pick({ contact: ctx.contact, fields: ctx.bank.fields, text });
+      const v = rule.pick({ contact: ctx.contact, fields: ctx.bank.fields, text, company: ctx.company });
       if (v === SKIP) return { value: null, skip: true };
       return v === null ? { value: null } : { value: v, from: rule.from };
     }
