@@ -201,16 +201,15 @@ export function TailorResume({
                 hiring manager spots in 10 seconds.
               </li>
               <li>
-                <b className="text-ink">Rewrites your experience</b> in the Tech Interview Handbook&apos;s bullet format, working those keywords in and removing
-                the red flags.
+                <b className="text-ink">Rewrites your experience</b> from a skill map we work out for the job: every skill the job names
+                goes into a bullet of your current job (at most 3 a bullet), and every internship names 2 of them.
               </li>
               <li>
-                <b className="text-ink">The 10-second scan:</b> reads it as an ATS and a hiring manager with 200 resumes, and rewrites
-                whatever would get skipped.
+                <b className="text-ink">Audits every bullet</b> the way the ATS scores it (skills, a number, a strong verb, 15-35 words) and
+                fixes each miss, keeping the page to 450-700 words.
               </li>
               <li>
-                <b className="text-ink">Build before you apply:</b> job skills you haven&apos;t used yet (say, Azure) go into your personal
-                projects, with a short list of exactly what to build first (usually a few hours each) so every line is true.
+                <b className="text-ink">A flagship project</b> built for this job, with a plan to build it before the interview.
               </li>
               <li>
                 <b className="text-ink">Final resume</b> in LaTeX, with the score before and after.

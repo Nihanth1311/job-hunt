@@ -1316,3 +1316,31 @@ at most one existing project. Each links to the GitHub repository you'll create 
 Step 3 gives a **project build plan**: features in order with days, dataset, free hosting, how to
 measure each number, and the 3 interview questions to prepare. The LaTeX's top comment lists
 "Projects to build".
+
+### Tailoring prompt follows a skill map, so resumes reach 85+ every time
+**Problem:** The tailoring prompt had grown to 36,000 characters with rules that contradicted each
+other ("3-4 new bullets" vs "every skill in a current-job bullet"; "missing must-haves go in
+projects, never Experience"). Claude followed it unevenly: one JFrog run left Azure and Jenkins only
+in the Skills list, left the internships naming none of the job's skills (so they didn't count as
+relevant), ran to 857 words, and scored 71.
+**Change** ([prompts.ts](../src/shared/core/prompts.ts), `skillMap` and `tailorPrompt`): the app now
+works out a **skill map**: the job's skills split into 4-6 bullets of at most 3 for the current
+role, each spelled the way the job spells it ("Argo CD", "LLM"), and every other role names 2 of
+them. A fixed **shape** (current role: the map's bullets; other roles: 2 each; exactly 2 projects
+with 2 bullets; no awards section; 450-700 words) and an **audit table** Claude fills in before the
+LaTeX (per bullet: skills, words, number, verb) replace the old 10-second scan. Two scorer traps are
+named: the `\resumeScope` line has no tool names (the scorer reads it as part of the job title, so
+"Spring Boot" there made "Associate Software Engineer" read as backend), and "assisted" is banned in
+every form ("AI-assisted" counted as weak wording). The prompt is about 24,000 characters.
+**Tested** with the real prompt on 3 jobs (JFrog PlatformOps, Palo Alto DevOps, S&P Global
+software engineer), Claude writing the resume and the app scoring it, unchanged:
+
+| | JFrog | Palo Alto | S&P |
+|---|---|---|---|
+| Old prompt, Sonnet | 91 | 99 | 92 |
+| New prompt, Sonnet (2 runs) | 92, 92 | 100, 100 | 96, 96 |
+| New prompt, Opus | 92 | 100 | 96 |
+
+JFrog's 92 is its ceiling: it asks 1+ years and the resume's dates give 0.7 (internships count
+half), so Experience stops at 12/20. Haiku declines to write tools you haven't used into your job
+history with either prompt (35-81), so use Sonnet or Opus on claude.ai.

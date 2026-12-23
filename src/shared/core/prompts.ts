@@ -217,7 +217,7 @@ ${resumeBlock(track, "", profile.masterResume)}${factsBlock(profile)}${notesBloc
 }
 
 /** How every bullet is written (Tech Interview Handbook). */
-const BULLET_RULES = `- Every Work Experience bullet: "[Accomplishment summary]: [action] that resulted in [quantifiable outcome]", with the summary in bold. The action opens with a strong action verb in active voice (past tense, current role included). 15-35 words (one to two lines), the bold summary under 6 words. At most 3 tools in one bullet, each inside a sentence about what I did with it: a bullet that reads as a list of tools earns no credit. Never "worked on", "helped", "responsible for", "involved in", "assisted", "various", "etc.", and no "I", "my" or "we".
+const BULLET_RULES = `- Every Work Experience bullet: "[Accomplishment summary]: [action] that resulted in [quantifiable outcome]", with the summary in bold. The action opens with a strong action verb in active voice (past tense, current role included). 15-35 words (one to two lines), the bold summary under 6 words. At most 3 tools in one bullet, each inside a sentence about what I did with it: a bullet that reads as a list of tools earns no credit. Never "worked on", "helped", "responsible for", "involved in", "participated in", "tasked with", "various" or "etc.", never the word "assisted" in any form (not even "AI-assisted": write "AI-powered" or "with AI tools"), and no "I", "my", "me", "we" or "our".
 - Most bullets carry a number. Use the metrics in my resume (%, users, latency, time saved) first; otherwise a scope count of the real work (how many services, endpoints, screens, pipelines, users or teams it covered). Never invent a performance metric (revenue, % growth, latency cut). Where no honest number exists, state a concrete, verifiable outcome instead.`;
 
 /**
@@ -255,13 +255,34 @@ const LATEX_RULES = String.raw`=== LATEX RULES ===
 - It must compile with pdflatex on Overleaf without errors.`;
 
 /**
- * The master tailoring prompt. One message in; Claude works through a recruiter's process in the
- * open (score, missing keywords, red flags), first adds job-aligned bullets to every role (2-3 in
- * the current job that cover the job's must-have tools such as Nginx or AWS, 1 in the internship
- * that led to it, hands-on work of the job's kind plus cloud/Kubernetes exposure in other
- * internships, listed first in each role), then rewrites the rest for real, re-checks it the
- * way an ATS and a rushed hiring manager would, and ends with the finished LaTeX resume.
- * The app keeps only the LaTeX block when you paste the reply back.
+ * Where each of the job's skills goes. The ATS gives a skill full credit only in a bullet of the
+ * current role, so the job's skills are split into bullet-sized groups (at most 3 each, the most
+ * important first) for that role, each spelled the way the job spells it. Every other role names
+ * 2 of them, so it counts as relevant experience.
+ */
+function skillMap(description: string, scored: { name: string; required: boolean }[]) {
+  const text = ` ${description.replace(/\s+/g, " ")} `;
+  // The job's own spelling of the skill ("Argo CD", "LLM"), else the skill's name.
+  const word = (name: string) => {
+    for (const alias of skillAliases(name)) {
+      const hit = text.match(new RegExp(`(?<![a-z0-9])${alias.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z0-9])`, "i"));
+      if (hit) return hit[0];
+    }
+    return name;
+  };
+  const shown = scored.slice(0, 18);
+  const count = Math.max(4, Math.min(6, Math.ceil(shown.length / 3)));
+  const bullets: string[][] = Array.from({ length: count }, () => []);
+  shown.forEach((s, i) => bullets[i % count].push(`"${word(s.name)}"${s.required ? " (must-have)" : ""}`));
+  return { bullets: bullets.filter((b) => b.length), rest: scored.slice(18).map((s) => `"${word(s.name)}"`), count };
+}
+
+/**
+ * The master tailoring prompt. One message in; Claude screens my resume as the company's recruiter,
+ * drafts the bullets from a skill map the app works out (every job skill in a bullet of my current
+ * role, 2 in every other role), audits each bullet against the ATS rules, plans 1 flagship project
+ * built for this job, and ends with the finished LaTeX resume. The app keeps only the LaTeX block
+ * when you paste the reply back.
  */
 function tailorPrompt(job: JobInput, a: Analysis, track: Track, baseResume: string, p: Profile): string {
   const role = TRACK_TITLE[track];
@@ -282,93 +303,73 @@ function tailorPrompt(job: JobInput, a: Analysis, track: Track, baseResume: stri
       : `(Only the start of the description is available:)\n${text}\n\nTailor to this, the job title, and what ${company} typically requires for this role.`;
   const fence = "```";
   const scored = jobSkillList(job.title, job.description);
-  const skillLine = (s: { name: string }) => `- ${s.name}: write one of ${skillAliases(s.name).map((w) => `"${w}"`).join(", ")}`;
-  const mustHaves = scored.filter((s) => s.required);
-  const others = scored.filter((s) => !s.required);
-  const checklist = scored.length
-    ? `=== FULL-MARKS CHECKLIST (how the ATS scores this resume; hit every line) ===
-1. SKILLS IN MY CURRENT ROLE (45 points, the biggest part). The ATS reads only these exact words. Each skill below gets full credit only when one of its words appears in a BULLET of my CURRENT (most recent) role; in its \\resumeScope line only, 85%. In an older role it gets 80%, in Projects or the Summary 60%, only in the Skills list 25%, and implied by another skill ("PostgreSQL" for "SQL") 60% of that. A bullet that is mostly a list of tools (4+ tools making up a third of its words, or 7+ tools) gets NO credit, so weave each tool into a sentence about what I did with it. So name EVERY skill below in a BULLET of my current role (the scope line is a backup, not the target), at most 3 per bullet ("…with Prometheus and Grafana dashboards for monitoring"), in a believable way for that product and my level. Also put each in Skills, and in a project where it fits.
-Must-haves:
-${mustHaves.map(skillLine).join("\n") || "- (none marked)"}
-Also mentioned:
-${others.map(skillLine).join("\n") || "- (none)"}
-KNOCKOUTS (cap the whole score): my current role's bullets name fewer than 2 must-haves (capped at 70); a third of the must-haves missing from the page (65); most of them missing (45).
-2. RELEVANT EXPERIENCE: every role, internships too, names at least 2 of the skills above (scope line or bullets), so each counts as relevant experience.
-3. SAME KIND OF ROLE (10): judged from my real job titles; a generic "Software Engineer" title counts as this role when half or more of the must-haves are in that job's bullets. The summary headline starts with "${title}" (or the closest honest version of it, e.g. its seniority dropped), and the summary names the job's top 3 skills.
-4. RESULTS (10): at least 2 of every 3 bullets carry a number the ATS recognises: a % ("40\\%"), a time ("300ms", "3 hours", "2 days"), a multiplier ("3x"), a "+" ("50+"), any number of 10 or more, or a count followed by what it counts ("4 services", "6 REST endpoints", "3 teams", "200 users"). Write numbers as digits ("12", never "twelve"). A bare single digit ("3 user operations"), a year, or a version or product name ("React 18", "ES6", "S3", "EC2") does NOT count. At least 6 bullets across jobs and projects. Each bullet is 8-45 words, with no "worked on", "helped", "responsible for", "involved in", "various" or "etc.", and no "I", "my" or "we".
-5. STRONG VERBS: in every bullet the text right after the bold "Summary:" starts with a past-tense action verb, current role included (the ATS doesn't count "Builds"): Built, Designed, Developed, Implemented, Deployed, Configured, Automated, Optimized, Reduced, Integrated, Migrated, Added, Set up, Tested, Monitored, Secured, Delivered, Shipped.
-6. ATS-READABLE (10): the header keeps my email, phone and LinkedIn link; every job has MM/YYYY dates; at least half of the skills in Skills also appear in a job or project; the section titles are exactly "Work Experience", "Projects", "Skills", "Education", in that order; between 350 and 750 words in all (over 800 loses points).
-7. EDUCATION (5): the degree is written in full with its short form, e.g. "Bachelor of Technology (B.Tech) in Computer Science".
-`
+  const map = skillMap(job.description, scored);
+  const top3 = scored.slice(0, 3).map((s) => s.name).join(", ");
+
+  const skillBlock = scored.length
+    ? `=== THE SKILL MAP (45 of the 100 points: follow it exactly) ===
+The ATS reads only exact words. A job skill gets full credit only when its word is in a BULLET of my CURRENT (most recent) role. Anywhere else it gets much less: an older role 80%, a project 60%, the Skills list alone 25%. So my current role gets exactly ${map.bullets.length} bullets, one for each line below, and each bullet names the skills on its line, spelled exactly as quoted, inside a sentence about what I did with them:
+${map.bullets.map((b, i) => `  Bullet ${i + 1}: ${b.join(", ")}`).join("\n")}${map.rest.length ? `\n  Also in the current role's scope line: ${map.rest.join(", ")}` : ""}
+- You may move a skill to another line so each bullet reads naturally, but every skill above must end up in a current-role bullet, and no bullet may name more than 3 of them. A bullet that reads as a list of tools earns nothing.
+- Keep the real work from my resume where it fits a bullet; otherwise write the bullet as work I did on that product, believable for my level there (configured, deployed, built, automated, set up). I'll learn every tool you add and prepare to talk about it before the interview, so cover every line.
+- EVERY OTHER ROLE (each internship and older job) names at least 2 of the skills above in its own bullets, the ones nearest that role's work. A role that doesn't counts as irrelevant experience and costs points.
+- The summary names ${top3 || "the job's top 3 skills"}. Skills lists every skill above. The flagship project uses the must-haves again.`
     : "";
 
-  return `Act as a senior recruiter at ${company}, hiring for "${title}". You have read thousands of resumes for this exact role and you know what ${company}'s hiring managers and ATS screen for. Your goal: make me the strongest possible candidate for this job, with a final match score of 85/100 or higher. Take my resume (below) against the job description (below) through the four steps that follow, in order, and show the result of each step. Everything you need about me is in this message.
+  return `Act as a senior recruiter at ${company}, hiring for "${title}". You know what ${company}'s hiring managers and ATS screen for. Rewrite my resume for this job so it scores 85/100 or higher on the ATS rules below, then give me the finished LaTeX. Everything you need about me is in this message.
 
-${a.category === "frontend" ? "My background is frontend, which this role centres on, and I'm actively learning the rest of the stack" : "My background is mostly frontend, and I'm actively learning the rest of this stack"}, so close the gap aggressively: the skills section includes everything the job asks for, EVERY role in my Experience is aligned to this job with new bullets (see "First" in Step 2; an Experience section that doesn't show the job's core skills is rejected at the first screen). The job's must-have tools and platforms go into my current job as work I did there, my internships show hands-on work of the kind this job does plus exposure to its cloud and infrastructure tools, and only must-haves that still have no home go into my personal projects as small additions I'll build before applying.
+${NO_QUESTIONS}
 
-DO NOT ask me any questions and do not wait for input: deliver all four steps in this one reply. If something is unclear or missing, use what's given here (my resume wins over anything else) and keep going. Keep Steps 1 and 3 tight: bullets, no essays.
+Your reply has exactly these 4 steps, in order. Keep Steps 1 and 3 short: tables and bullets, no essays.
 
 === STEP 1 · RECRUITER SCREEN ===
-Analyse my CURRENT resume against the job description, exactly as you would for this opening.
-- Match score: X/100, with one line on what's driving it (skills, level, domain, evidence of impact).
-- Top 5 missing keywords: the exact words from the job description that the ATS and you will look for, which my resume lacks or buries. For each, say in a few words where it will go in my rewrite.
-- 3 red flags a hiring manager would spot in under 10 seconds. Quote the line (or name the gap) and say why it costs me the interview.
+- Match score of my CURRENT resume: X/100, with one line on what drives it.
+- Top 5 missing keywords (the job's exact words), each with where it goes in the rewrite.
+- 3 red flags a hiring manager spots in 10 seconds, and the fix for each.
 
-=== STEP 2 · REWRITE MY EXPERIENCE ===
-FIRST, align every role in my Experience to this job. Do this before anything else in this step, and put these bullets FIRST in each role, because recruiters and the ATS read the top of each role first:
-- My current (or most recent) full-time job: add 3-4 NEW bullets that show this job's most important skills and responsibilities, so that together with its other bullets they name EVERY must-have (a recruiter reads a plain "Software Engineer" title as this role only when its bullets show at least half of them), written as work that fits that company, product and my level there. They must cover the job's must-have tools and platforms, including ones not yet on my resume, as hands-on work I did on that product: e.g. the job asks for Nginx and AWS → "Reverse proxy: Configured Nginx as a reverse proxy and load balancer for 4 platform services, keeping releases at zero downtime", "Cloud deploys: Deployed and monitored 3 services on AWS with CloudWatch alarms, catching failed releases within 10 minutes". At most 3 tools per bullet. Name the tool, what I did with it and what it was for, at a scope that fits my level (set up, configured, deployed, worked with), not "led" or "architected".
-- The internship that led into that job (same company, e.g. "Intern (converted to full-time)"): add 1 NEW bullet that shows this job's skills, at intern level.
-- Every other internship: rewrite it as hands-on work of the kind this job does, at intern scope: e.g. for a backend role, building APIs, services and database work as a backend developer intern; for a frontend role, UI work. Add one bullet on exposure to the job's cloud, container and DevOps tools that fit that company ("Release pipeline: Gained hands-on exposure to cloud deployments on AWS and Docker while shipping 5 releases of the…"), at most 3 tools in it. Keep its real company, title and dates; the work in the bullets, not the title, shows the role.
-- These bullets use the job's exact keywords, and each one carries a number per the NUMBERS rule below (usually a scope count: how many services, endpoints, environments or users the work covered). Keep them modest and believable for that role, company and seniority: they must survive an interviewer saying "tell me more about that".
-- List each one under "Experience bullets added" in Step 4, and every tool they claim that isn't already on my resume or skills list under "Skills to brush up on before interviews", so I can prepare to talk about it.
-Then rewrite the rest of my Experience section (and Projects) for this job. This is a real rewrite, not polishing:
-- Rework every bullet. Keep one unchanged only if it already follows the bullet format below, carries a result, and matches what this job cares about. Reorder, merge, split or replace bullets so the work most relevant to "${title}" comes first in each role.
-- Every bullet in the format: "[Accomplishment summary]: [action] that resulted in [quantifiable outcome]". The summary is under 6 words; the action opens with a strong verb (past tense, current role included); 15-35 words in all; at most 3 tools.
-- Work all 5 missing keywords in naturally, in the job's exact wording: into my existing bullets where my work involved them, and into the new bullets above. Never stuff a bullet with a list of keywords.
-- Remove all 3 red flags.
-- Use everything you know about me (resume, skills list, private context) to make bullets specific: what I built, the stack, who used it, the scale, the outcome. Turn duties into achievements.
-- Bridge to this role: frontend work usually includes backend-, platform- and DevOps-adjacent pieces (API design and integration, auth, caching, performance, testing, CI/CD, deployments, monitoring, data handling). Surface every such piece of my real work and describe it in this job's language, so my experience reads as directly relevant.
-- PROJECTS THAT GET THE CALL. For a candidate at my level, Projects is where a recruiter decides "this person can already do our work", so they must look built for THIS job. Design 1-2 NEW flagship projects for it, then keep at most 1 of my existing projects (the one closest to this job); 2-3 projects in all, flagships first. Drop any project this job doesn't care about. A flagship project:
-  (a) solves a real problem in ${company}'s domain or this team's work (for a card or payments company, e.g. a real-time transaction fraud-scoring API; for an analytics team, a forecasting dashboard on a public dataset), so it reads as a small version of the job itself;
-  (b) uses the job's must-have stack end to end, above all the must-haves my jobs don't show;
-  (c) shows the production habits recruiters look for: deployed with a live link, a CI/CD pipeline, tests, logging or monitoring, and a README with an architecture diagram;
-  (d) has results I can measure once it's built: throughput or latency from a load test, model accuracy or AUC on a public dataset, records processed, a Lighthouse score;
-  (e) is something I can build alone in 1-2 weeks of evenings, on free tiers and public datasets or APIs. Never a to-do app, a clone, a calculator or a tutorial project.
-  Give it a name that says what it does ("FraudShield: Real-Time Transaction Risk Scoring API"). Its link is \\href{my GitHub profile URL from ABOUT ME + "/" + repo-name}{repo-name}, the repository I'll create under exactly that name (no GitHub link given: link the name to my LinkedIn). 2-3 bullets each, under the same bullet rules as my jobs: what I built, how (architecture and stack), and the measured result. Numbers in these bullets are targets I'll measure when I build it: realistic for one person's project, each listed under "Numbers to confirm".
-- Must-haves that still have no home after the new Experience bullets go into a flagship project, never into Experience.
-- NUMBERS IN EVERY BULLET: at least 2 of every 3 bullets (Experience and Projects together) carry a number, and recruiters and the ATS skip bullets without one. In this order of preference: (1) a real metric from my resume or private context (%, latency, users, time saved); (2) a scope count of the real work: how many services, endpoints, screens, components, pipelines, environments, integrations, tests, teams or users it covered ("across 12 REST endpoints", "for 3 environments", "used by 40+ internal users"); (3) a before/after on time or effort ("cut release time from 2 days to 3 hours"). Scope counts and before/after figures that are not in my resume must be small, conservative and plausible for that company and my level, and each goes on the "Numbers to confirm" line in Step 4 so I can check it before applying. Never claim a big performance metric (revenue, % growth, latency cut) that isn't in my resume.
-- EVERY skill the job names, must-have or nice-to-have (monitoring, testing, CI/CD, cloud, data tools…), appears in at least one Experience or Project bullet, not only in Skills: a skill that is only listed counts for little.
-- Every bullet's action opens with a strong verb right after the bold summary (Built, Designed, Implemented, Deployed, Automated, Optimized, Reduced, Integrated, Migrated…). Avoid weak openers like "Worked on", "Helped", "Responsible for".
-Show the rewritten Experience and Projects as plain bullets under each role.
+=== STEP 2 · DRAFT ===
+Write the new Work Experience and Projects as plain bullets, following THE SKILL MAP, THE SHAPE and THE BULLET RULES below.
+- Current role: exactly the bullets the skill map gives, most relevant first.
+- Every other role: exactly 2 bullets, each naming the skill-map skills chosen for it.
+- Projects: exactly 2. First, 1 NEW flagship project built for this job: it solves a real problem in ${company}'s domain or this team's work, uses the job's must-have stack end to end, and shows production habits (deployed, CI/CD, tests, monitoring). One person can build it in 1-2 weeks on free tiers and public data; never a to-do app, a clone or a tutorial project. Name it for what it does. Its link is \\href{my GitHub profile URL from ABOUT ME + "/" + repo-name}{repo-name} (the repository I'll create under that name). Then my one existing project closest to this job. 2 bullets each.
 
-=== STEP 3 · THE 10-SECOND SCAN ===
-Now act as two readers at once: the ATS filter, and a hiring manager reading 200 resumes in one sitting. Scan my NEW resume top to bottom.
-- Name each section or line that would get filtered out or skipped, and why (one line each).
-- Rewrite each of them so it stops the scroll: the result in the first few words, the strongest and most relevant item first, nothing a skimmer would pass over.
-- Go through the FULL-MARKS CHECKLIST line by line and fix every miss now: any skill from it not named in a bullet of my current role, any role naming fewer than 2 of them, bullets without a recognisable number (fewer than 2 of every 3), bullets whose action doesn't open with a strong verb, the headline, section titles, word count and degree.
-- Then check EVERY bullet on its own: 15-35 words, at most 3 tools, a strong past-tense verb right after the bold summary, a number in digits, none of the banned words. Fix each one that fails.
-- Check Skills: every tool listed there appears in a job or project bullet, or the job asks for it. Drop the rest.
-- New match score: X/100, and what changed. Score it honestly, as the ATS and this hiring manager would.
-- If it's still below 85: say exactly what's holding it back and what would close the gap.
-- PROJECT BUILD PLAN, for each new flagship project (I'll build and learn it before the interview, so every line on the resume is true and I can talk about it): the repository name; a one-line pitch; the stack; the 4-6 features to build in order, simplest working version first, with days for each; the public dataset or API it uses; how to deploy it for free; how to measure each number in its bullets; what I'll learn; and the 3 questions an interviewer is most likely to ask about it, with what a strong answer covers.
+=== STEP 3 · AUDIT, THEN FIX ===
+Check the draft the way the ATS will, and fix every miss before Step 4:
+- A table with one row per bullet: role | skill-map words it names | word count | has a counting number? | opens with a past-tense verb after the bold summary?
+- Then list every skill-map skill missing from a current-role bullet, every role naming fewer than 2, every bullet outside 15-35 words, without a number, or naming more than 3 tools, and say how you fixed it.
+- Estimated total word count of the final page (must be 450-700) and what you cut if it was over.
+- New match score: X/100, scored as strictly as the ATS rules below.
+- PROJECT BUILD PLAN for the flagship (I'll build and learn it before interviews): repository name; one-line pitch; stack; 4-6 features in build order with days each; the public dataset or API; free deployment; how to measure each number in its bullets; the 3 interview questions most likely about it.
 
 === STEP 4 · FINAL RESUME (LATEX) ===
-Put everything together: my complete tailored resume, with every fix from Steps 2 and 3, as ONE ${fence}latex code block at the very end of your reply. Nothing after it. The code must start with these comment lines:
+My complete tailored resume with every fix from Step 3, as ONE ${fence}latex code block at the very end of your reply. Nothing after it. The code must start with these comment lines:
 % Target: ${title} at ${company}
 % Match score: <before>/100 -> <after>/100
-% Keywords added: <comma-separated>
 % Experience bullets added: <one short line each: role, and what the bullet claims>
-% Skills to brush up on before interviews: <comma-separated, or "none">
-% Projects to build: <one line each: name, repository link, days to build>
+% Skills to brush up on before interviews: <comma-separated>
+% Projects to build: <name, repository link, days to build>
 % Numbers to confirm: <every number not taken from my resume, with its bullet in a few words, or "none">
 
-${checklist}
+${skillBlock}
+
+=== THE SHAPE (one page; 450-700 words in all, over 800 loses points) ===
+- \\resumeSummary: the headline is under 10 words and starts with "${title}" (or its closest honest version, e.g. seniority dropped). The summary is under 45 words, active voice, and names my strongest matching result and the skills named in the skill map's note.
+- Sections, titled exactly and in this order: Work Experience, Projects, Skills, Education. Nothing else: no Achievements, Awards or Certifications section.
+- Work Experience: newest role first. Each role is \\resumeJob{Company}{City, Country}{Job Title}{MM/YYYY -- MM/YYYY or Present}, then \\resumeScope{the product or team and what it does, under 12 words, with NO tool or language names: the ATS reads this line as part of the job title, and a tool there can make it read as a different kind of role}, then its bullets. The current role gets the skill map's bullets, every other role exactly 2.
+- Projects: exactly 2, 2 bullets each (Step 2).
+- Skills: 4-5 lines. Every skill in the skill map, in the job's exact words, most important first; then only those of my other skills that a bullet on this page uses. Spell an abbreviation out once where recruiters search both, e.g. "Amazon Web Services (AWS)".
+- Education: \\resumeEducation{degree written in full with its short form, e.g. "Bachelor of Technology (B.Tech) in Computer Science and Engineering, 2026"}{University, City}, then one item: my CGPA on its own scale if it is 8.75/10 or more (3.5/4 or more). No school marks, no coursework.
+
+=== THE BULLET RULES (the ATS scores every bullet) ===
+${BULLET_RULES}
+- NUMBERS: at least 2 of every 3 bullets (jobs and projects together) carry a number the ATS counts: a % ("40\\%"), a time ("300ms", "3 hours"), a multiplier ("3x"), a "+" ("20+"), any number of 10 or more, or a count followed by what it counts ("4 services", "6 REST endpoints", "3 environments"). Digits only, never words. A bare single digit, a year, or a version or product name ("React 18", "ES6", "S3", "EC2") does not count. Prefer the real metrics in my resume; otherwise a small, believable scope count of the work, listed under "Numbers to confirm". Never claim revenue or % growth that isn't in my resume.
+- The text right after the bold summary starts with a past-tense action verb: Built, Designed, Developed, Implemented, Deployed, Configured, Automated, Optimized, Reduced, Integrated, Migrated, Added, Set up, Tested, Monitored, Secured, Delivered, Shipped.
+- Same kind of role: my job titles stay as they are; a generic "Software Engineer" title reads as this role because the current role's bullets show the job's must-haves.
+
 === RULES FOR THE WHOLE RESUME ===
-- Never invent employers, titles, dates or performance metrics; numbers not from my resume are only the small, conservative scope counts the NUMBERS rule allows, each listed under "Numbers to confirm". Experience may gain the new, job-aligned bullets described in Step 2 (3-4 in my current job covering the job's must-have tools, 1 in the internship that led to it, hands-on work of this job's kind plus cloud and infrastructure exposure in other internships), and nothing beyond that; must-haves that still have no home appear in Skills and in the flagship projects from the PROJECT BUILD PLAN.
-- Skills: every skill, tool and technology the job asks for, in the job's exact wording and spelling, most important first. That includes skills not yet in my background (listed below as "to add"): I'm picking them up, so they go in Skills (and the Summary if central to the role), into the new Experience bullets where they fit that role, and otherwise into my projects as above. Then only those of my other skills that a bullet on this page uses: a long list of tools nothing on the page backs up reads as padding to a recruiter and loses points.
-- Summary: a headline and summary (see FORMAT) that position me for this exact role at ${company} (for example, a strong frontend engineer with hands-on skills across the rest of this stack), answering why I fit this job: my strongest matching result and the job's core technologies.
-- Show ownership, bias for action and delivering results through real examples, without buzzwords.
-${formatRules()}
+- Never change employers, job titles or dates: take them exactly as in "FACTS TO GET EXACTLY RIGHT" when given, otherwise as in my master resume (it wins over the base resume), written as MM/YYYY. The header keeps my email, phone and LinkedIn link.
+- Every link is clickable, \\href{full https:// URL}{short text}, using only the links in the header and ABOUT ME (plus the flagship's new repository link).
+- Exactly ONE page. If it runs long, cut words, never bullets the skill map needs, and never shrink the font or margins.
 
 ${LATEX_RULES}
 
