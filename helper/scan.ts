@@ -68,6 +68,9 @@ export const ADDS_JS = String.raw`(() => {
     }
     const kind = /work/i.test(name) ? "work" : /education/i.test(name) ? "education" : /language/i.test(name) ? "languages" : /website/i.test(name) ? "websites" : "";
     if (!kind || out.includes(kind)) continue;
+    // Outside Workday only work entries can be counted (by their headings), so a plain "Add another"
+    // under Education (IBM, Avature) would add a second degree row every time: leave it alone.
+    if (b.getAttribute("data-automation-id") !== "add-button" && kind !== "work") continue;
     b.setAttribute("data-jh-add", kind);
     out.push(kind);
   }
