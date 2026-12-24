@@ -12,8 +12,9 @@ const SESSION_COOKIE = "jh_session";
 //   /api/cron/…              the alarm clocks (GitHub Actions, cron-job.org); checked with CRON_SECRET in the route
 //   /api/ping                the keep-awake call the server makes on itself; it reads and returns nothing
 //   /api/helper/…            the laptop helper; checked with its own token in every route (requireHelper)
+//   /privacy                 the privacy policy Google's sign-in screen links to
 //   /sw.js, the manifest and the icons: the phone fetches these without the cookie
-const PUBLIC = [/^\/login$/, /^\/api\/auth\//, /^\/api\/cron\//, /^\/api\/ping$/, /^\/api\/helper\//, /^\/sw\.js$/, /^\/manifest\.webmanifest$/, /^\/app-icon\//, /^\/apple-icon/];
+const PUBLIC = [/^\/login$/, /^\/privacy$/, /^\/api\/auth\//, /^\/api\/cron\//, /^\/api\/ping$/, /^\/api\/helper\//, /^\/sw\.js$/, /^\/manifest\.webmanifest$/, /^\/app-icon\//, /^\/apple-icon/];
 
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
