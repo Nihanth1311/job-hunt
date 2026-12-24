@@ -74,7 +74,7 @@ export function betterTry(a: TryRank, b: TryRank | undefined): boolean {
 
 /** What to tell Claude when the PDF ran past one page. */
 export function overflowProblem(pages: number): string {
-  return `The PDF is ${pages} pages; it must fit on exactly 1 page (a line spilling over is a failed resume). Make it shorter without dropping job skills: cut the weakest project bullet or the weakest bullet of an older role, keep every bullet under 25 words, and keep Education with its CGPA line on page 1. Don't shrink the font or margins.`;
+  return `The PDF is ${pages} pages; it must fit on exactly 1 page (a line spilling over is a failed resume). Make it shorter without dropping a bullet or a job skill: keep the same number of bullets per role and project, cut every bullet to one line (a 2-3 word bold summary, then at most 16 words), shorten the summary to 2 lines, and keep Skills and Education with its CGPA line on page 1. Don't shrink the font or margins.`;
 }
 
 const WHERE: Record<SkillCheck["shown"], string> = {
