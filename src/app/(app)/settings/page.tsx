@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { ApiKeysCard } from "@/client/components/settings/api-keys-card";
 import { CompaniesCard } from "@/client/components/settings/companies-card";
 import { HelperCard } from "@/client/components/settings/helper-card";
+import { GmailCard } from "@/client/components/settings/gmail-card";
 import { FetchButton } from "@/client/components/jobs/fetch-button";
 import { PushCard } from "@/client/components/settings/push-card";
 import { RestoreBackup } from "@/client/components/settings/restore-backup";
@@ -17,6 +18,7 @@ import { nextSlot, slotTimesLabel } from "@/shared/core/schedule";
 import { getWakeups } from "@/server/fetching/scheduler";
 import { getPreferences, getSecrets, getState, maskSecret, telegramEnabled } from "@/server/services/settings";
 import { helperOnline, listHelperDevices } from "@/server/services/autofill";
+import { getGmailStatus } from "@/server/services/gmail";
 import { SOURCES } from "@/server/fetching/sources";
 import { getCompanyHealth } from "@/server/fetching/sources/companies";
 import { COMPANIES, SECTORS } from "@/server/fetching/sources/companies/registry";
@@ -48,10 +50,11 @@ function Status({ ok, children }: { ok: boolean; children: React.ReactNode }) {
   );
 }
 
-export default async function SettingsPage() {
+export default async function SettingsPage({ searchParams }: PageProps<"/settings">) {
+  const { gmail: gmailResult } = await searchParams;
   const user = await requireUser();
   const uid = user.id;
-  const [prefs, runs, jsearchQuota, health, inFeed, secrets, pushKey, pushMode, pushSubs, lastAuto, wakeups, pushLog, telegramAllowed, devices] = await Promise.all([
+  const [prefs, runs, jsearchQuota, health, inFeed, secrets, pushKey, pushMode, pushSubs, lastAuto, wakeups, pushLog, telegramAllowed, devices, gmail] = await Promise.all([
     getPreferences(uid),
     recentFetchRuns(uid, 12),
     getState<{ remaining: number; limit: number | null; at: string }>(uid, "jsearchQuota"),
@@ -66,6 +69,7 @@ export default async function SettingsPage() {
     getPushLog(uid),
     telegramEnabled(),
     listHelperDevices(uid),
+    getGmailStatus(uid),
   ]);
   // The address the laptop helper talks to: this site as you opened it.
   const h = await headers();
@@ -99,6 +103,17 @@ export default async function SettingsPage() {
       <div className="mb-5">
         <PushCard publicKey={pushKey} mode={pushMode} devices={pushSubs.map((s) => s.device)} intervalHours={prefs.fetchIntervalHours}
           log={pushLog.map((e) => ({ ...e, when: formatDateTime(e.at) }))}
+        />
+      </div>
+
+      <div className="mb-5">
+        <GmailCard
+          email={gmail?.email ?? null}
+          lastCheck={gmail?.lastCheckAt ? timeAgo(gmail.lastCheckAt) : null}
+          error={gmail?.error ?? null}
+          recent={(gmail?.recent ?? []).map((r) => ({ ...r, when: formatDate(r.at) }))}
+          unsure={(gmail?.unsure ?? []).map((u) => ({ ...u, when: formatDate(u.at) }))}
+          result={typeof gmailResult === "string" ? gmailResult : null}
         />
       </div>
 

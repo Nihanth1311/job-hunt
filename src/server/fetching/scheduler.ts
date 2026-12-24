@@ -3,6 +3,7 @@ import { isDue, nextSlot, slotStart } from "@/shared/core/schedule";
 import { allUserIds, cleanup, maybeSendMorningDigest, runFetch, unfinishedFetches } from "./fetcher";
 import { checkClosedJobs } from "./closed";
 import { ensureScored } from "../services/jobs";
+import { checkGmail } from "../services/gmail";
 import { getPreferences, getState } from "../services/settings";
 
 // The scheduler decides WHEN automatic fetches happen; fetcher.ts does the fetching. It has no
@@ -64,6 +65,9 @@ async function doTick() {
         console.log(`[scheduler] ${userId}: ${s.inserted} new jobs`);
       }
       await maybeSendMorningDigest(userId).catch((e) => console.error("[digest]", userId, e));
+      // Rejection emails: close the applications they're about (services/gmail.ts). Only for people who connected Gmail.
+      const mail = await checkGmail(userId).catch(() => null);
+      if (mail?.rejected.length) console.log(`[gmail] ${userId}: ${mail.rejected.length} moved to Rejected`);
       next = Math.min(next, nextSlot(hours));
     }
     // Ask careers sites whether some of the jobs in New and Saved have closed (fetching/closed.ts).

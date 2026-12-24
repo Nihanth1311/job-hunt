@@ -21,6 +21,8 @@ export const API = {
   resumePdf: (id: string, download = false) => `/api/resumes/${encodeURIComponent(id)}/pdf${download ? "?download=1" : ""}`,
   /** GET: start Google sign-in; comes back to `next` afterwards. */
   googleSignIn: (next: string) => `/api/auth/google?next=${encodeURIComponent(next)}`,
+  /** GET: "Connect Gmail": Google's consent screen for read-only mail access, then back to Settings. */
+  gmailConnect: "/api/auth/gmail",
   /** POST (form): sign in without Google, on your own computer during development only. */
   devSignIn: "/api/auth/dev",
   /** POST (form): sign out. */

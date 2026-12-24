@@ -51,6 +51,17 @@ npx next telemetry disable
 4. Put the client ID and secret in `.env` as `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`, and your Gmail as `ADMIN_EMAIL`. Restart.
 5. Sign in. Your first sign-in as admin takes over all existing data. Invite others from **Admin** (sidebar); only invited Gmail addresses get in, up to `MAX_USERS` people (15 by default; `render.yaml` sets 20).
 
+### Gmail: rejection emails move applications to Rejected (optional)
+
+**Settings → Gmail → Connect Gmail** gives the site read-only access to that person's mail. With every automatic fetch it looks for new emails that read like a rejection ("unfortunately… not moving forward", "regret to inform", "other candidates"…) and name the company of one of their Applied / Assessment / Interview applications, moves that application to **Rejected**, notes the email on its timeline and sends a phone notification. The first check looks back 30 days. Two open applications at the same company and an email that doesn't name the job title: left alone and listed in the card. Code: `src/server/services/gmail.ts` and `src/shared/core/rejection.ts`.
+
+One-time setup in the same Google Cloud project:
+
+1. **APIs & Services → Library → Gmail API → Enable.**
+2. **OAuth consent screen → Data access → Add or remove scopes:** add `https://www.googleapis.com/auth/gmail.readonly`.
+3. **Credentials → your OAuth client → Authorised redirect URIs:** also add `https://<your-domain>/api/auth/gmail/callback` (and `http://localhost:3000/api/auth/gmail/callback`).
+4. Gmail read access is a *restricted* scope. In **Testing**, Google cancels the connection after 7 days (the card then says to connect again) and only listed test users can connect. **Publishing** the app (Audience → Publish app) keeps it connected; without Google's verification, people see an "unverified app" warning (Advanced → Go to Job Hunt) and at most 100 people can connect, which is fine for a private invite-only site.
+
 Each person's jobs, verdicts, profile, resumes, tracker and keys are private to them. Removing someone on **People** signs them out everywhere at once (and can delete their data).
 
 ## API keys (each person adds their own)

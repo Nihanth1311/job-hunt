@@ -1,0 +1,243 @@
+import "server-only";
+import { and, eq, inArray } from "drizzle-orm";
+import { decrypt, encrypt } from "../auth/crypto";
+import { getDb, schema } from "../db";
+import { sendPush } from "../notify/push";
+import { addEvent, setApplicationStatus } from "./applications";
+import { getState, setState } from "./settings";
+import { htmlToText } from "@/shared/core/text";
+import { matchRejection, rejectionScore, type OpenApplication } from "@/shared/core/rejection";
+
+// Gmail: read your inbox for rejection emails and move those applications to Rejected.
+//
+// Connecting (Settings → Gmail) goes through Google's consent screen asking for read-only mail
+// access (routes under /api/auth/gmail). Google hands back a refresh token, kept here encrypted in
+// user_secrets like the other keys. On each scheduler pass, checkGmail() trades it for a short-lived
+// access token, searches for new emails that look like a "no", and for each one that names exactly
+// one of your open applications (shared/core/rejection.ts), sets that application to Rejected,
+// notes the email on its timeline and sends you a notification. Nothing is ever sent, changed or
+// deleted in Gmail.
+
+const SECRET = "gmailRefreshToken";
+const API = "https://gmail.googleapis.com/gmail/v1/users/me";
+/** Looked back this far the first time, so rejections already in your inbox count too. */
+const FIRST_LOOKBACK_DAYS = 30;
+/** Each later check overlaps the last by this much (mail can arrive with an older date). */
+const OVERLAP_MS = 2 * 86_400_000;
+/** Most emails read in one check. */
+const MAX_MESSAGES = 60;
+/** Message ids already read, so an overlapping check doesn't read them twice. */
+const SEEN_KEEP = 800;
+
+/** Which statuses count as "still open": a rejection email can only close these. */
+const OPEN_STATUSES = ["applied", "assessment", "interview"] as const;
+
+/** Gmail's own search narrows the inbox to emails that might be rejections before any are read. */
+const SEARCH_WORDS = [
+  "unfortunately", '"regret to inform"', '"move forward"', '"moving forward"', '"other candidates"', '"not been selected"',
+  '"not selected"', "unsuccessful", '"not to proceed"', '"not proceed"', '"position has been filled"', '"pursue other"',
+  '"more closely"', '"not be progressing"', '"not progress"',
+];
+
+export interface GmailRejection {
+  at: string;
+  applicationId: string;
+  company: string;
+  title: string;
+  subject: string;
+}
+
+export interface GmailStatus {
+  email: string;
+  connectedAt: string;
+  lastCheckAt?: string;
+  /** Set when the last check failed; cleared by the next one that works. */
+  error?: string;
+  /** "No" emails about more than one open application at a company: left for you. */
+  unsure?: { at: string; subject: string; company: string }[];
+  recent: GmailRejection[];
+}
+
+export const getGmailStatus = (userId: string) => getState<GmailStatus>(userId, "gmail");
+
+/** After "Connect Gmail": keep the refresh token encrypted, and start fresh. */
+export async function saveGmailConnection(userId: string, email: string, refreshToken: string): Promise<void> {
+  const db = await getDb();
+  const sealed = encrypt(refreshToken);
+  await db
+    .insert(schema.userSecrets)
+    .values({ userId, name: SECRET, value: sealed, updatedAt: new Date() })
+    .onConflictDoUpdate({ target: [schema.userSecrets.userId, schema.userSecrets.name], set: { value: sealed, updatedAt: new Date() } });
+  const old = await getGmailStatus(userId);
+  await setState(userId, "gmail", { email, connectedAt: new Date().toISOString(), recent: old?.recent ?? [] } satisfies GmailStatus);
+}
+
+async function refreshToken(userId: string): Promise<string | null> {
+  const db = await getDb();
+  const [row] = await db
+    .select()
+    .from(schema.userSecrets)
+    .where(and(eq(schema.userSecrets.userId, userId), eq(schema.userSecrets.name, SECRET)));
+  return row ? decrypt(row.value) : null;
+}
+
+/** Forget the token here and ask Google to cancel it too. */
+export async function disconnectGmail(userId: string): Promise<void> {
+  const token = await refreshToken(userId);
+  if (token) {
+    await fetch("https://oauth2.googleapis.com/revoke", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ token }),
+      signal: AbortSignal.timeout(15_000),
+    }).catch(() => undefined);
+  }
+  const db = await getDb();
+  await db.delete(schema.userSecrets).where(and(eq(schema.userSecrets.userId, userId), eq(schema.userSecrets.name, SECRET)));
+  await db
+    .delete(schema.settings)
+    .where(and(eq(schema.settings.userId, userId), inArray(schema.settings.key, ["state:gmail", "state:gmailSeen"])));
+}
+
+/** Thrown when Google no longer accepts the token: you must connect again. */
+class GmailRevoked extends Error {}
+
+async function accessToken(refresh: string): Promise<string> {
+  const res = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: process.env.GOOGLE_CLIENT_ID!,
+      client_secret: process.env.GOOGLE_CLIENT_SECRET!,
+      refresh_token: refresh,
+      grant_type: "refresh_token",
+    }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (res.status === 400 || res.status === 401) throw new GmailRevoked("Google no longer accepts this connection. Connect Gmail again.");
+  if (!res.ok) throw new Error(`Google answered ${res.status} when renewing access`);
+  return ((await res.json()) as { access_token: string }).access_token;
+}
+
+async function gmail<T>(token: string, path: string): Promise<T> {
+  const res = await fetch(`${API}${path}`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(20_000) });
+  if (res.status === 401 || res.status === 403) throw new GmailRevoked("Gmail refused access. Connect Gmail again.");
+  if (!res.ok) throw new Error(`Gmail answered ${res.status}`);
+  return (await res.json()) as T;
+}
+
+interface Part {
+  mimeType?: string;
+  headers?: { name: string; value: string }[];
+  body?: { data?: string };
+  parts?: Part[];
+}
+interface Message {
+  id: string;
+  internalDate: string;
+  payload: Part;
+}
+
+/** The email's text: the plain-text part if there is one, else the HTML part made readable. */
+function bodyText(p: Part): string {
+  const all: Part[] = [];
+  const walk = (x: Part) => (all.push(x), x.parts?.forEach(walk));
+  walk(p);
+  const decode = (x?: Part) => (x?.body?.data ? Buffer.from(x.body.data, "base64url").toString("utf8") : "");
+  const plain = decode(all.find((x) => x.mimeType === "text/plain" && x.body?.data));
+  if (plain.trim()) return plain;
+  return htmlToText(decode(all.find((x) => x.mimeType === "text/html" && x.body?.data)));
+}
+
+const header = (p: Part, name: string) => p.headers?.find((h) => h.name.toLowerCase() === name)?.value ?? "";
+
+export interface GmailCheckResult {
+  read: number;
+  rejected: GmailRejection[];
+}
+
+/**
+ * Read new mail and close the applications it rejects. Safe to call often: each email is read
+ * once. Does nothing for someone who hasn't connected Gmail.
+ */
+export async function checkGmail(userId: string): Promise<GmailCheckResult | null> {
+  const status = await getGmailStatus(userId);
+  const refresh = status && (await refreshToken(userId));
+  if (!status || !refresh) return null;
+  if (!process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET) return null;
+
+  const startedAt = new Date();
+  try {
+    const result = await runCheck(userId, status, refresh);
+    const recent = [...result.rejected, ...status.recent].slice(0, 20);
+    await setState(userId, "gmail", { ...status, recent, unsure: result.unsure, lastCheckAt: startedAt.toISOString(), error: undefined });
+    return { read: result.read, rejected: result.rejected };
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    console.error("[gmail]", userId, message);
+    // Tell the person once, when a working connection first stops working.
+    if (e instanceof GmailRevoked && !status.error) {
+      await sendPush(userId, { title: "Gmail disconnected", body: "Job Hunt can't read your rejection emails any more. Connect Gmail again in Settings.", url: "/settings#gmail" }).catch(() => 0);
+    }
+    await setState(userId, "gmail", { ...status, error: message.slice(0, 200) });
+    throw e;
+  }
+}
+
+async function runCheck(userId: string, status: GmailStatus, refresh: string) {
+  const token = await accessToken(refresh);
+  const db = await getDb();
+  const open: OpenApplication[] = (
+    await db
+      .select()
+      .from(schema.applications)
+      .where(and(eq(schema.applications.userId, userId), inArray(schema.applications.status, [...OPEN_STATUSES])))
+  ).map((a) => ({ id: a.id, company: a.company, title: a.title, since: a.appliedAt ?? a.createdAt }));
+  if (!open.length) return { read: 0, rejected: [], unsure: status.unsure ?? [] };
+
+  const from = status.lastCheckAt
+    ? new Date(new Date(status.lastCheckAt).getTime() - OVERLAP_MS)
+    : new Date(Date.now() - FIRST_LOOKBACK_DAYS * 86_400_000);
+  const q = `after:${Math.floor(from.getTime() / 1000)} -in:sent -in:chats -in:drafts {${SEARCH_WORDS.join(" ")}}`;
+  const list = await gmail<{ messages?: { id: string }[] }>(token, `/messages?maxResults=${MAX_MESSAGES}&q=${encodeURIComponent(q)}`);
+
+  const seen = new Set((await getState<string[]>(userId, "gmailSeen")) ?? []);
+  const fresh = (list.messages ?? []).filter((m) => !seen.has(m.id));
+  const rejected: GmailRejection[] = [];
+  const unsure = [...(status.unsure ?? [])];
+  const closed = new Set<string>();
+
+  // Oldest first, so the timeline reads in order.
+  const messages: Message[] = [];
+  for (const m of fresh) messages.push(await gmail<Message>(token, `/messages/${m.id}?format=full`));
+  messages.sort((a, b) => Number(a.internalDate) - Number(b.internalDate));
+
+  for (const msg of messages) {
+    seen.add(msg.id);
+    const subject = header(msg.payload, "subject");
+    const email = { from: header(msg.payload, "from"), subject, body: bodyText(msg.payload).slice(0, 8000), date: new Date(Number(msg.internalDate)) };
+    if (rejectionScore(email.subject, email.body) === 0) continue;
+    const match = matchRejection(email, open.filter((a) => !closed.has(a.id)));
+    if (!match) continue;
+    if ("ambiguous" in match) {
+      unsure.unshift({ at: email.date.toISOString(), subject: subject.slice(0, 200), company: match.ambiguous[0].company });
+      continue;
+    }
+    const app = open.find((a) => a.id === match.id)!;
+    closed.add(app.id);
+    await setApplicationStatus(userId, app.id, "rejected");
+    await addEvent(app.id, "note", `Rejection email (${email.date.toISOString().slice(0, 10)}): “${subject}” from ${email.from}. Moved to Rejected automatically.`);
+    rejected.push({ at: email.date.toISOString(), applicationId: app.id, company: app.company, title: app.title, subject: subject.slice(0, 200) });
+  }
+
+  await setState(userId, "gmailSeen", [...seen].slice(-SEEN_KEEP));
+  if (rejected.length) {
+    const names = rejected.map((r) => r.company).join(", ");
+    await sendPush(userId, {
+      title: rejected.length === 1 ? `Rejected: ${rejected[0].company}` : `${rejected.length} rejections from Gmail`,
+      body: `Moved to Rejected from your email: ${names}. Wrong? Open the tracker and change it back.`,
+      url: "/tracker",
+    }).catch(() => 0);
+  }
+  return { read: messages.length, rejected, unsure: unsure.slice(0, 10) };
+}
