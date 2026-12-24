@@ -11,7 +11,7 @@ import {
   answerRun,
   cancelRun,
   createHelperDevice,
-  helperOnline,
+  extensionOnline,
   markSubmitted,
   queueRun,
   removeHelperDevice,
@@ -56,13 +56,13 @@ export async function disconnectLaptop(id: string): Promise<void> {
 export async function startAutofill(jobId: string, resumeId: string): Promise<{ run: AutofillRunView; online: boolean } | { error: string }> {
   const { id: uid } = await requireUser();
   const out = await queueRun(uid, jobId, resumeId);
-  return "error" in out ? out : { run: out.run, online: helperOnline(uid) };
+  return "error" in out ? out : { run: out.run, online: extensionOnline(uid) };
 }
 
 /** The job page asks this every few seconds while an autofill is going. Cheap when nothing changed. */
 export async function autofillUpdate(runId: string, version: number): Promise<{ run: AutofillRunView | null | "gone"; online: boolean }> {
   const { id: uid } = await requireUser();
-  return { run: await runIfChanged(uid, runId, version), online: helperOnline(uid) };
+  return { run: await runIfChanged(uid, runId, version), online: extensionOnline(uid) };
 }
 
 export async function answerAutofill(runId: string, answers: { label: string; value: string; remember: boolean }[]) {

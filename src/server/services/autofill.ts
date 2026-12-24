@@ -45,6 +45,16 @@ const g = globalThis as unknown as {
 };
 g.__autofill ??= { devices: new Map(), pending: new Set(), checkedAt: new Map(), seenAt: new Map(), versions: new Map(), cancelled: new Map() };
 const mem = g.__autofill;
+/** When each kind of client last asked for work: the Chrome extension (Autofill) and the Mac helper (Tailor on my Mac). */
+const seenBy = ((g as { __helperSeenBy?: Record<HelperKind, Map<string, number>> }).__helperSeenBy ??= { extension: new Map(), mac: new Map() });
+
+/** Who is asking for work: the Chrome extension does Autofill, the Mac helper (npm run helper) does Tailor on my Mac. */
+export type HelperKind = "extension" | "mac";
+
+/** Note that this kind of client just asked for work. */
+export function noteHelperSeen(userId: string, kind: HelperKind): void {
+  seenBy[kind].set(userId, Date.now());
+}
 
 /** Even with nothing queued here, look in the database this often (a run queued before a restart). */
 const RECHECK_MS = 5 * 60_000;
@@ -141,8 +151,12 @@ export async function helperAccount(userId: string): Promise<string> {
   return user?.email ?? "";
 }
 
-/** Is this person's helper running right now? (It asks for work every few seconds while it does.) */
+/** Is anything linked running right now: the extension or the Mac helper? (Settings.) */
 export const helperOnline = (userId: string) => Date.now() - (mem.seenAt.get(userId) ?? 0) < ONLINE_MS;
+/** Is the Chrome extension asking for Autofill work right now? */
+export const extensionOnline = (userId: string) => Date.now() - (seenBy.extension.get(userId) ?? 0) < ONLINE_MS;
+/** Is the Mac helper (npm run helper) asking for Tailor work right now? */
+export const macHelperOnline = (userId: string) => Date.now() - (seenBy.mac.get(userId) ?? 0) < ONLINE_MS;
 
 // ---------- Which form ----------
 

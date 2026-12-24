@@ -14,7 +14,7 @@ const SLOW_MS = 10_000;
 const SLOW_AFTER_MS = 10 * 60_000;
 
 /**
- * Autofill for one job: pick a resume, and the helper on your laptop opens the form in Chrome and
+ * Autofill for one job: pick a resume, and the Job Hunt Autofill extension opens the form in your Chrome and
  * fills it. Questions it can't answer come here; you check the form and submit it in Chrome.
  */
 export function AutofillCard({
@@ -156,7 +156,7 @@ export function AutofillCard({
               </Button>
               {error && <p className="mt-2 text-sm text-bad">{error}</p>}
               <p className="mt-3 text-xs text-muted">
-                Needs the helper running on your laptop (<code>npm run helper</code>). Your answers live in{" "}
+                Needs the Job Hunt Autofill extension in your Chrome, linked in its menu. Your answers live in{" "}
                 <Link href="/profile#answers" className="text-accent hover:underline">
                   Profile → Application answers
                 </Link>
@@ -207,8 +207,8 @@ function ActiveRun({
 
       {run.status === "queued" && !online && (
         <Callout tone="warn">
-          The helper isn&apos;t running on your laptop. In Terminal, inside your job-hunt folder, run <code>npm run helper</code>. It picks this
-          up straight away. (First time? Link your laptop in{" "}
+          The Job Hunt Autofill extension hasn&apos;t picked this up yet. Make sure it&apos;s on in Chrome (chrome://extensions) and linked in
+          its menu; it picks this up within a few seconds. (First time? Make a link command in{" "}
           <Link href="/settings#helper" className="font-medium underline">
             Settings
           </Link>
@@ -250,7 +250,7 @@ function ActiveRun({
             size="sm"
             variant="secondary"
             disabled={pending}
-            title="You did something in Chrome yourself: the helper looks at the form again and carries on"
+            title="You did something in Chrome yourself: the extension looks at the form again and carries on"
             onClick={() => start(async () => onRun(await answerAutofill(run.id, [])))}
           >
             <Icon name="refresh" className="size-3.5" /> Carry on
@@ -294,7 +294,7 @@ const HOW: Record<AutofillPlatform, string> = {
 function statusLine(run: AutofillRunView): string {
   switch (run.status) {
     case "queued":
-      return "Waiting for the helper on your laptop…";
+      return "Waiting for the Chrome extension…";
     case "waiting":
       return run.message || "Waiting for you in the Chrome window…";
     case "filling":

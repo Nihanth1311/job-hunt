@@ -108,7 +108,7 @@ export function JobCard({ job, googleQuota }: { job: JobListItem; googleQuota?: 
                   Tailor resume
                 </Link>
                 {applyTarget(job) && (
-                  <Link href={`${page}#autofill`} className={buttonClass("secondary", "sm")} title="Fill the application form in Chrome with the laptop helper">
+                  <Link href={`${page}#autofill`} className={buttonClass("secondary", "sm")} title="Fill the application form in your Chrome with the Job Hunt Autofill extension">
                     <Icon name="monitor" className="size-3.5" />
                     Autofill
                   </Link>

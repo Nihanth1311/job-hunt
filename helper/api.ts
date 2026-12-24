@@ -33,7 +33,7 @@ export class Site {
     let last: unknown;
     for (let i = 0; i < 4; i++) {
       try {
-        const res = await this.call("/api/helper/next?first=1", {}, 90_000);
+        const res = await this.call("/api/helper/next?first=1&mac=1", {}, 90_000);
         if (!res.ok) throw new Error(`the site answered ${res.status}`);
         const body = (await res.json()) as { account: string; task: HelperTask | null; cancel: string[]; tailor?: TailorTask | null };
         return { ...body, tailor: body.tailor ?? null };
@@ -48,7 +48,7 @@ export class Site {
 
   /** Anything to do? Cheap for the site: it answers from memory when nothing changed. */
   async next(): Promise<{ task: HelperTask | null; cancel: string[]; tailor: TailorTask | null }> {
-    const res = await this.call("/api/helper/next");
+    const res = await this.call("/api/helper/next?mac=1");
     if (res.status === 204) return { task: null, cancel: [], tailor: null };
     if (!res.ok) throw new Error(`the site answered ${res.status}`);
     const body = (await res.json()) as { task: HelperTask | null; cancel?: string[]; tailor?: TailorTask | null };

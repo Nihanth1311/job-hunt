@@ -20,7 +20,7 @@ import { formatDate, isOverdue, timeAgo } from "@/shared/format";
 import { allResumes, getBaseResumes, jobPageData } from "@/server/services/queries";
 import { requireUser } from "@/server/auth";
 import { getPreferences, getProfile, getSecrets, getState } from "@/server/services/settings";
-import { helperOnline, latestRun, resolveApplyTarget } from "@/server/services/autofill";
+import { extensionOnline, latestRun, macHelperOnline, resolveApplyTarget } from "@/server/services/autofill";
 import { latestTailor } from "@/server/services/tailor";
 import { STATUS_LABEL, TRACK_LABEL, TRACK_TITLE, type AppStatus, type Preferences, type Track } from "@/shared/types";
 
@@ -200,7 +200,7 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
             suggestedTrack={track}
             versions={versions.map((v) => ({ id: v.id, label: v.label, track: v.track, createdAt: v.createdAt, pdf: isLatex(v.content), score: scoreResume(job, v.content, profile, prefs) }))}
             isPreview={job.descriptionIsPreview}
-            macTailor={{ run: macRun, online: helperOnline(uid) }}
+            macTailor={{ run: macRun, online: macHelperOnline(uid) }}
           />
           </div>
         </div>
@@ -218,7 +218,7 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
               key={madeForJob ?? "none"}
               suggested={madeForJob ?? lastRun?.resumeId ?? autofillResumes[0]?.id ?? null}
               initialRun={lastRun}
-              initialOnline={helperOnline(uid)}
+              initialOnline={extensionOnline(uid)}
             />
           </div>
 

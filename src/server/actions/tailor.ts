@@ -4,7 +4,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requireUser } from "../auth";
-import { helperOnline } from "../services/autofill";
+import { macHelperOnline } from "../services/autofill";
 import { cancelTailor, latestTailor, queueTailor } from "../services/tailor";
 import type { TailorRunView } from "@/shared/tailor";
 
@@ -13,14 +13,14 @@ export async function startMacTailor(jobId: string, track: string): Promise<{ ru
   if (typeof jobId !== "string" || typeof track !== "string") return { error: "Bad request." };
   const out = await queueTailor(uid, jobId, track);
   if ("error" in out) return out;
-  return { run: out, online: helperOnline(uid) };
+  return { run: out, online: macHelperOnline(uid) };
 }
 
 /** Asked every few seconds by the job page while a run is going. */
 export async function macTailorStatus(jobId: string): Promise<{ run: TailorRunView | null; online: boolean }> {
   const { id: uid } = await requireUser();
   const run = typeof jobId === "string" ? await latestTailor(uid, jobId) : null;
-  return { run, online: helperOnline(uid) };
+  return { run, online: macHelperOnline(uid) };
 }
 
 export async function cancelMacTailor(jobId: string, runId: string): Promise<void> {

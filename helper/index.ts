@@ -1,9 +1,10 @@
-// The autofill helper: runs on your laptop, fills application forms in Chrome for the jobs you
-// press "Autofill" on in Job Hunt, and never presses Submit. It also writes resumes with Claude
-// Code when you press "Tailor with Claude on my Mac" on a job (helper/tailor.ts).
+// The Mac helper: runs on your laptop and writes resumes with Claude Code when you press
+// "Tailor on my Mac" on a job (helper/tailor.ts). Autofill is done by the Chrome extension in your
+// own Chrome, so the helper asks the site only for Tailor work (?mac=1) and never takes a form.
+// (The form-filling code below stays for the extension's shared parts and older setups.)
 //
 //   npm run helper -- connect <site address> <token>   once, with the command from Settings → Laptop helper
-//   npm run helper                                      whenever you want to apply to jobs
+//   npm run helper                                      whenever you want Claude to tailor resumes
 //   npm run helper -- signin [page address …]           sign in to sites that refuse the helper's Chrome
 //                                                       (none: Google and LinkedIn, for "Continue with …" buttons)
 //
@@ -413,9 +414,9 @@ async function main() {
   const site = new Site(config);
   log(`Connecting to ${config.site}…`);
   const first = await site.hello();
-  log(`Ready for ${first.account}. Press Autofill on a job in Job Hunt. (Ctrl+C to stop.)`);
+  log(`Ready for ${first.account}. Press "Tailor on my Mac" on a job in Job Hunt. (Autofill is done by the Chrome extension, not here.) (Ctrl+C to stop.)`);
   const claude = findClaude();
-  log(claude ? `Claude Code found: "Tailor with Claude on my Mac" works.` : `Claude Code isn't installed, so "Tailor with Claude on my Mac" won't work until it is.`);
+  log(claude ? `Claude Code found: "Tailor on my Mac" works.` : `Claude Code isn't installed, so "Tailor on my Mac" won't work until it is (that's all this helper does now).`);
   const helper = new Helper(site);
   const stop = async () => {
     log("Stopping. Forms still open in Chrome are closed with it.");

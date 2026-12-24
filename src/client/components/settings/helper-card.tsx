@@ -34,13 +34,13 @@ export function HelperCard({ devices, online, siteUrl }: { devices: Device[]; on
           </Badge>
         }
       >
-        Laptop helper (autofill)
+        Laptop helper and Chrome extension
       </CardTitle>
       <p className="-mt-2 max-w-2xl text-sm text-muted">
-        A small program on your laptop that fills application forms in Chrome for the jobs you press <b>Autofill</b> on. It never presses
-        Submit: you check the form and submit it yourself. It also writes resumes when you press <b>Tailor on my Mac</b> on a job, with
-        Claude Code and your Claude plan: install it once with <code>curl -fsSL https://claude.ai/install.sh | bash</code>, then run{" "}
-        <code>claude auth login</code>.
+        <b>Autofill</b> is done by the Job Hunt Autofill extension in your own Chrome: it fills the form and never presses Submit, you check
+        it and submit it yourself. Link it by pasting the command below into the extension&apos;s menu. The helper on your Mac (
+        <code>npm run helper</code>) only writes resumes when you press <b>Tailor on my Mac</b> on a job, with Claude Code and your Claude
+        plan: install it once with <code>curl -fsSL https://claude.ai/install.sh | bash</code>, then run <code>claude auth login</code>.
       </p>
 
       {token ? (
