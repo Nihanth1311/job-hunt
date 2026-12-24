@@ -4,7 +4,7 @@ import { analyzeJob } from "@/shared/core/analyze";
 import { extractLatex, isLatex } from "@/shared/core/latex";
 import { buildJobPrompt } from "@/shared/core/prompts";
 import { scoreResume } from "@/shared/core/resume-score";
-import { betterTry, feedbackFor, MAX_TRIES, meetsTarget, overflowProblem, SKILLS_TARGET, TAILOR_ACTIVE, type TailorReply, type TailorRunView, type TailorStatus, type TailorTask, type TailorTry } from "@/shared/tailor";
+import { betterTry, feedbackFor, FULL_PAGE_RULE, MAX_TRIES, meetsTarget, overflowProblem, UNDERFILL_PROBLEM, withPadding, SKILLS_TARGET, TAILOR_ACTIVE, type TailorReply, type TailorRunView, type TailorStatus, type TailorTask, type TailorTry } from "@/shared/tailor";
 import { TRACK_LABEL, type Track } from "@/shared/types";
 import { getBaseResumes, getJob } from "./queries";
 import { compileLatex, pdfPages } from "./resume-files";
@@ -25,7 +25,7 @@ interface Run {
   prompt: string;
   tries: TailorTry[];
   /** The best try so far, kept until the run ends and it's saved. */
-  best?: { score: number | null; skills?: number; onePage?: boolean; latex: string };
+  best?: { score: number | null; skills?: number; onePage?: boolean; fullPage?: boolean; latex: string };
   resumeId?: string;
   createdAt: string;
   updatedAt: string;
@@ -106,7 +106,7 @@ export async function queueTailor(uid: string, jobId: string, track: string): Pr
     track: t,
     status: "queued",
     message: "Waiting for the helper on your Mac…",
-    prompt: buildJobPrompt("tailor", { job: jobInput, analysis, track: t, baseResume: base, profile }),
+    prompt: `${buildJobPrompt("tailor", { job: jobInput, analysis, track: t, baseResume: base, profile })}\n\n${FULL_PAGE_RULE}`,
     tries: [],
     createdAt: now,
     updatedAt: now,
@@ -182,15 +182,24 @@ export async function reportTry(uid: string, runId: string, input: { reply?: str
       if (pages !== null) onePage = pages === 1;
       if (pages !== null && pages > 1) problem = overflowProblem(pages);
     }
+    // One page: is it full? Compile it again with a few lines' space added at the end; if that
+    // still fits on one page, there was that much empty space at the bottom.
+    let fullPage: boolean | undefined;
+    if (onePage) {
+      const padded = await compileLatex(withPadding(latex));
+      const pages = "pdf" in padded ? pdfPages(padded.pdf) : null;
+      if (pages !== null) fullPage = pages > 1;
+    }
     const compiles = !problem || onePage === false;
+    if (!problem && fullPage === false) problem = UNDERFILL_PROBLEM;
     tryRecord = { at, score: score.score, problem };
     feedback = feedbackFor(score, problem);
-    const rank = { score: score.score, skills: Math.round(score.parts.skills), onePage };
+    const rank = { score: score.score, skills: Math.round(score.parts.skills), onePage, fullPage };
     if (compiles && betterTry(rank, run.best)) run.best = { ...rank, latex };
     if (!problem && (score.score === null || meetsTarget(score))) {
       run.tries.push(tryRecord);
       await store(uid, runs);
-      const done = await finish(uid, runId, score.score === null ? "Saved. (This posting names no skills the screener knows, so it couldn't be scored.)" : `Saved: scored ${score.score} (skills ${Math.round(score.parts.skills)}/45, one page) on try ${attempt}.`);
+      const done = await finish(uid, runId, score.score === null ? "Saved. (This posting names no skills the screener knows, so it couldn't be scored.)" : `Saved: scored ${score.score} (skills ${Math.round(score.parts.skills)}/45, one full page) on try ${attempt}.`);
       return { done: true, message: done?.message ?? "" };
     }
   }
@@ -199,7 +208,7 @@ export async function reportTry(uid: string, runId: string, input: { reply?: str
   if (attempt >= MAX_TRIES) {
     await store(uid, runs);
     const best = run.best?.score;
-    const done = await finish(uid, runId, best != null ? `Best was ${best} (skills ${run.best?.skills ?? "–"}/45, needs ${SKILLS_TARGET}${run.best?.onePage === false ? "; runs past 1 page" : ""}) after ${attempt} tries; saved that one. Check its tips below.` : `No usable resume after ${attempt} tries.`);
+    const done = await finish(uid, runId, best != null ? `Best was ${best} (skills ${run.best?.skills ?? "–"}/45, needs ${SKILLS_TARGET}${run.best?.onePage === false ? "; runs past 1 page" : run.best?.fullPage === false ? "; page not full" : ""}) after ${attempt} tries; saved that one. Check its tips below.` : `No usable resume after ${attempt} tries.`);
     return { done: true, message: done?.message ?? "" };
   }
   run.message = `Try ${attempt} scored ${tryRecord.score ?? "–"}${tryRecord.problem ? ` (${tryRecord.problem.slice(0, 80)})` : ""}. Claude is fixing it (try ${attempt + 1})…`;

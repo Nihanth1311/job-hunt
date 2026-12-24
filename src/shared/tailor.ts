@@ -60,6 +60,8 @@ export interface TryRank {
   skills?: number;
   /** False when the PDF ran past one page; undefined when the page count is unknown. */
   onePage?: boolean;
+  /** False when the page has more than EMPTY_LINES_ALLOWED empty lines at the bottom. */
+  fullPage?: boolean;
 }
 
 /** Which try to keep: one page beats two, then meeting the skills target, then the higher score. */
@@ -67,10 +69,27 @@ export function betterTry(a: TryRank, b: TryRank | undefined): boolean {
   if (!b) return true;
   const fits = (t: TryRank) => t.onePage !== false;
   if (fits(a) !== fits(b)) return fits(a);
+  const full = (t: TryRank) => t.fullPage !== false;
+  if (full(a) !== full(b)) return full(a);
   const ok = (t: TryRank) => (t.skills ?? 0) >= SKILLS_TARGET;
   if (ok(a) !== ok(b)) return ok(a);
   return (a.score ?? -1) > (b.score ?? -1);
 }
+
+/** A Mac resume fills its page: at most this many empty lines may be left at the bottom. */
+export const EMPTY_LINES_ALLOWED = 3;
+
+/** Added to the Mac prompt (the copy-paste prompt doesn't have it). */
+export const FULL_PAGE_RULE = `=== FULL PAGE (overrides the LENGTH rule where they differ) ===
+The resume must fill exactly one complete page: Education with its CGPA line ends at the very bottom, with no more than ${EMPTY_LINES_ALLOWED} empty lines below it, and nothing spills onto a second page. Bullets start at one line each; if the page isn't full, make the strongest bullets two lines with more concrete detail (what, how, the result) until it is. Never fill space with blank lines, \\vspace, bigger fonts, wider margins or extra sections, and keep the bullet counts above.`;
+
+/** The LaTeX with a few lines' space added at the end: if that still fits on one page, the page isn't full. */
+export function withPadding(latex: string): string {
+  return latex.replace(/\\end\{document\}\s*$/, `\\par\\vspace*{${EMPTY_LINES_ALLOWED + 1}\\baselineskip}\\mbox{}\n\\end{document}`);
+}
+
+/** What to tell Claude when the page has empty space at the bottom. */
+export const UNDERFILL_PROBLEM = `The page isn't full: there are more than ${EMPTY_LINES_ALLOWED} empty lines at the bottom. Fill it to a complete page: make the strongest bullets (current job first) two lines with more concrete detail (what, how, the result), until Education ends at the very bottom. Keep the same number of bullets, don't add blank space, \\vspace, sections or bigger fonts, and don't spill onto a second page.`;
 
 /** What to tell Claude when the PDF ran past one page. */
 export function overflowProblem(pages: number): string {
