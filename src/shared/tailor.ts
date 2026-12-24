@@ -8,7 +8,7 @@ import type { ResumeScore, SkillCheck } from "./core/resume-score";
 /** Stop as soon as a try scores this much. */
 export const TARGET_SCORE = 90;
 /** Most tries for one resume (the first, then fixes). */
-export const MAX_TRIES = 4;
+export const MAX_TRIES = 5;
 
 export const TAILOR_STATUSES = ["queued", "writing", "done", "error", "cancelled"] as const;
 export type TailorStatus = (typeof TAILOR_STATUSES)[number];
@@ -46,28 +46,67 @@ export interface TailorTask {
 /** The site's answer to one try: stop, or fix these points and try again. */
 export type TailorReply = { done: true; message: string } | { done: false; feedback: string; attempt: number };
 
+/** The skills part (45 points) must reach this too, whatever the total: it's what the ATS filters on. */
+export const SKILLS_TARGET = 40;
+
+/** A try good enough to stop on: the total and the skills part both hit their targets. */
+export function meetsTarget(score: ResumeScore): boolean {
+  return score.score !== null && score.score >= TARGET_SCORE && score.parts.skills >= SKILLS_TARGET;
+}
+
+/** Which try to keep: one that meets the skills target beats one that doesn't, then the higher score. */
+export function betterTry(a: ResumeScore | null, b: { score: number | null; skills?: number } | undefined): boolean {
+  if (!a) return false;
+  if (!b) return true;
+  const aOk = a.parts.skills >= SKILLS_TARGET;
+  const bOk = (b.skills ?? 0) >= SKILLS_TARGET;
+  if (aOk !== bOk) return aOk;
+  return (a.score ?? -1) > (b.score ?? -1);
+}
+
+const WHERE: Record<SkillCheck["shown"], string> = {
+  recent: "only in the current job's title/scope line",
+  work: "only in an older job",
+  project: "only in a project",
+  listed: "only in the Skills list",
+  no: "nowhere on the page",
+};
+
 /**
- * What to tell Claude after a try that missed the target: the score, the must-haves it didn't show,
- * and the score's own tips. A skill is yours when it's in your Profile skills or in the resume
- * Claude started from (`source`); anything else is named as off-limits, so Claude never makes it
- * up to chase points.
+ * What to tell Claude after a try that missed the target: the score, every job skill that isn't yet
+ * in a bullet of the current job (that's the only place it earns full skill points), the tool-list
+ * bullets that earn nothing, and the score's own tips. Same rule as the first prompt's skill map:
+ * every job skill goes into a current-job bullet, at most 3 per bullet.
  */
-export function feedbackFor(score: ResumeScore, problem?: string, source = ""): string {
-  const text = source.toLowerCase();
-  const yours = (s: SkillCheck) => s.known || [s.name, s.via].some((n) => n && new RegExp(`(^|[^a-z0-9])${n.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^a-z0-9])`).test(text));
+export function feedbackFor(score: ResumeScore, problem?: string): string {
   const lines: string[] = [];
   if (problem) lines.push(`- ${problem}`);
-  if (score.score !== null) lines.push(`The resume scored ${score.score}/100 on the screener; it needs ${TARGET_SCORE}.`);
+  const skills = Math.round(score.parts.skills);
+  if (score.score !== null) lines.push(`The resume scored ${score.score}/100 on the screener; it needs ${TARGET_SCORE}, and the skills part scored ${skills}/45; it needs ${SKILLS_TARGET}.`);
   if (score.cappedBy) lines.push(`- The score was capped by: ${score.cappedBy}.`);
-  const missing = score.skills.required.filter((s) => yours(s) && (s.shown === "no" || s.shown === "listed"));
-  if (missing.length) {
-    lines.push(`- Show these must-haves in a current-job bullet (not only in Skills): ${missing.map((s) => s.name).join(", ")}.`);
+
+  // Full credit only for a skill named in a bullet of the current job; the scope line alone earns 85%.
+  const all = [...score.skills.required.map((s) => ({ ...s, required: true })), ...score.skills.other.map((s) => ({ ...s, required: false }))];
+  const notInBullet = all.filter((s) => s.shown !== "recent" || s.via);
+  if (notInBullet.length) {
+    lines.push(
+      `- SKILLS (${skills}/45): a job skill earns full points only when its exact word is in a BULLET of my current (most recent) job. Put each of these into a current-job bullet, inside a sentence about what I did with it, at most 3 skills per bullet (add a bullet if needed):`,
+      ...notInBullet.map((s) => `    ${s.name}${s.required ? " (must-have)" : ""}: ${s.via ? `you wrote "${s.via}", write "${s.name}" itself` : WHERE[s.shown]}`),
+      `  I'll learn any of these I haven't used yet before the interview, so cover every one. Keep them in the Skills list too.`,
+    );
   }
-  for (const n of score.notes.slice(0, 8)) if (!/not in your Profile|you know but didn't mention/i.test(n)) lines.push(`- ${n}`);
-  const unknown = score.skills.required.filter((s) => !yours(s) && s.shown === "no");
-  if (unknown.length) lines.push(`- Do NOT add these, I don't have them: ${unknown.map((s) => s.name).join(", ")}.`);
+  if (score.stuffed.length) {
+    lines.push(
+      `- These bullets are mostly a list of tools, so they earn nothing. Rewrite each as a sentence about one piece of work with a result number, naming at most 3 tools:`,
+      ...score.stuffed.map((b) => `    "${b.slice(0, 120)}${b.length > 120 ? "…" : ""}"`),
+    );
+  }
+  for (const n of score.notes.slice(0, 8)) {
+    if (/not in your Profile|you know but didn't mention|Only in your Skills list|Write these words exactly|mostly a list of tools|Name the must-haves/i.test(n)) continue;
+    lines.push(`- ${n}`);
+  }
   return `${lines.join("\n")}
 
-Fix exactly these points and keep everything else that works. Keep it true to my experience, one page, same LaTeX template.
+Fix exactly these points and keep everything else that works. Keep my employers, job titles and dates exactly as they are, one page, same LaTeX template.
 Reply with ONLY the complete corrected LaTeX document, from \\documentclass to \\end{document}, nothing before or after.`;
 }

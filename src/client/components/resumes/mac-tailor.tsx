@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { cancelMacTailor, macTailorStatus, refreshJobPage, startMacTailor } from "@/server/actions/tailor";
-import { MAX_TRIES, TAILOR_ACTIVE, TARGET_SCORE, type TailorRunView } from "@/shared/tailor";
+import { MAX_TRIES, SKILLS_TARGET, TAILOR_ACTIVE, TARGET_SCORE, type TailorRunView } from "@/shared/tailor";
 import { TRACK_LABEL, type Track } from "@/shared/types";
 import { ScoreBadge } from "./resume-score-view";
 import { Button, Callout, Icon, Spinner } from "../ui";
@@ -72,7 +72,7 @@ export function MacTailor({
           </p>
           <p className="mt-1 text-sm text-muted">
             The helper on your Mac writes the resume with Claude Code (your Claude plan, no API key). The app scores it and sends the misses
-            back, up to {MAX_TRIES} tries, then saves the best one to this job, as {TRACK_LABEL[track]} (the role chosen in step 1). Nothing to
+            back until it scores {TARGET_SCORE} with skills at {SKILLS_TARGET}/45 or more, up to {MAX_TRIES} tries, then saves the best one to this job, as {TRACK_LABEL[track]} (the role chosen in step 1). Nothing to
             copy or paste.
           </p>
         </div>

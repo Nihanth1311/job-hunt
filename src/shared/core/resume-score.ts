@@ -48,6 +48,8 @@ export interface ResumeScore {
   };
   /** Tips a recruiter would give, most useful first. */
   notes: string[];
+  /** The bullets that are mostly a list of tools (they earn nothing), as written. */
+  stuffed: string[];
 }
 
 export interface SkillCheck {
@@ -397,7 +399,8 @@ export function scoreResume(
   const weak = bullets.filter((b) => WEAK.test(b)).length;
   const badLength = bullets.filter((b) => words(b) > 45 || words(b) < 8).length;
   const firstPerson = bullets.filter((b) => FIRST_PERSON.test(actionPart(b))).length;
-  const stuffedCount = bullets.filter(stuffed).length;
+  const stuffedBullets = bullets.filter(stuffed);
+  const stuffedCount = stuffedBullets.length;
   const flawed = bullets.filter((b) => WEAK.test(b) || words(b) > 45 || words(b) < 8 || FIRST_PERSON.test(actionPart(b)) || stuffed(b)).length;
   // Numbers in 2 of 3 bullets and a strong verb on almost every one for full marks; a thin resume
   // (under 6 bullets) can't show enough.
@@ -497,6 +500,7 @@ export function scoreResume(
     },
     experience: { asked: need === null ? "" : experienceLabel(asked), years: round1(years), relevantYears: round1(relevantYears), fromProfile },
     notes,
+    stuffed: stuffedBullets,
   };
 }
 

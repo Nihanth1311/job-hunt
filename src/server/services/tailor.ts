@@ -4,7 +4,7 @@ import { analyzeJob } from "@/shared/core/analyze";
 import { extractLatex, isLatex } from "@/shared/core/latex";
 import { buildJobPrompt } from "@/shared/core/prompts";
 import { scoreResume } from "@/shared/core/resume-score";
-import { feedbackFor, MAX_TRIES, TAILOR_ACTIVE, TARGET_SCORE, type TailorReply, type TailorRunView, type TailorStatus, type TailorTask, type TailorTry } from "@/shared/tailor";
+import { betterTry, feedbackFor, MAX_TRIES, meetsTarget, SKILLS_TARGET, TAILOR_ACTIVE, type TailorReply, type TailorRunView, type TailorStatus, type TailorTask, type TailorTry } from "@/shared/tailor";
 import { TRACK_LABEL, type Track } from "@/shared/types";
 import { getBaseResumes, getJob } from "./queries";
 import { compileLatex } from "./resume-files";
@@ -25,7 +25,7 @@ interface Run {
   prompt: string;
   tries: TailorTry[];
   /** The best try so far, kept until the run ends and it's saved. */
-  best?: { score: number | null; latex: string };
+  best?: { score: number | null; skills?: number; latex: string };
   resumeId?: string;
   createdAt: string;
   updatedAt: string;
@@ -157,9 +157,7 @@ export async function reportTry(uid: string, runId: string, input: { reply?: str
     return { done: true, message: done?.message ?? input.error };
   }
 
-  const [job, profile, prefs, bases] = await Promise.all([getJob(uid, run.jobId), getProfile(uid), getPreferences(uid), getBaseResumes(uid)]);
-  // What Claude started from: a skill written there is yours, even if it's not in Profile → Skills.
-  const source = `${bases[run.track]?.content ?? ""}\n${profile.masterResume}`;
+  const [job, profile, prefs] = await Promise.all([getJob(uid, run.jobId), getProfile(uid), getPreferences(uid)]);
   if (!job) return { done: true, message: (await finish(uid, runId, "The job was deleted."))?.message ?? "" };
   const reply = input.reply ?? "";
   const latex = isLatex(reply) ? extractLatex(reply) : "";
@@ -175,17 +173,18 @@ export async function reportTry(uid: string, runId: string, input: { reply?: str
     const score = scoreResume(job, latex, profile, prefs);
     let problem: string | undefined;
     // Only a resume good enough to stop on is compiled each time: that's the one that gets saved.
-    if (score.score === null || score.score >= TARGET_SCORE) {
+    const good = score.score === null || meetsTarget(score);
+    if (good) {
       const out = await compileLatex(latex);
       if ("error" in out && !/can't be reached/.test(out.error)) problem = `The LaTeX doesn't compile: ${out.error.slice(0, 300)}`;
     }
     tryRecord = { at, score: score.score, problem };
-    feedback = feedbackFor(score, problem, source);
-    if (!problem && (run.best === undefined || (score.score ?? -1) > (run.best.score ?? -1))) run.best = { score: score.score, latex };
-    if (!problem && (score.score === null || score.score >= TARGET_SCORE)) {
+    feedback = feedbackFor(score, problem);
+    if (!problem && betterTry(score, run.best)) run.best = { score: score.score, skills: Math.round(score.parts.skills), latex };
+    if (!problem && good) {
       run.tries.push(tryRecord);
       await store(uid, runs);
-      const done = await finish(uid, runId, score.score === null ? "Saved. (This posting names no skills the screener knows, so it couldn't be scored.)" : `Saved: scored ${score.score} on try ${attempt}.`);
+      const done = await finish(uid, runId, score.score === null ? "Saved. (This posting names no skills the screener knows, so it couldn't be scored.)" : `Saved: scored ${score.score} (skills ${Math.round(score.parts.skills)}/45) on try ${attempt}.`);
       return { done: true, message: done?.message ?? "" };
     }
   }
@@ -194,7 +193,7 @@ export async function reportTry(uid: string, runId: string, input: { reply?: str
   if (attempt >= MAX_TRIES) {
     await store(uid, runs);
     const best = run.best?.score;
-    const done = await finish(uid, runId, best != null ? `Best was ${best} after ${attempt} tries; saved that one. Check its tips below.` : `No usable resume after ${attempt} tries.`);
+    const done = await finish(uid, runId, best != null ? `Best was ${best} (skills ${run.best?.skills ?? "–"}/45, needs ${SKILLS_TARGET}) after ${attempt} tries; saved that one. Check its tips below.` : `No usable resume after ${attempt} tries.`);
     return { done: true, message: done?.message ?? "" };
   }
   run.message = `Try ${attempt} scored ${tryRecord.score ?? "–"}${tryRecord.problem ? ` (${tryRecord.problem.slice(0, 80)})` : ""}. Claude is fixing it (try ${attempt + 1})…`;
