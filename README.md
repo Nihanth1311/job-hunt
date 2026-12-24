@@ -51,9 +51,9 @@ npx next telemetry disable
 4. Put the client ID and secret in `.env` as `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`, and your Gmail as `ADMIN_EMAIL`. Restart.
 5. Sign in. Your first sign-in as admin takes over all existing data. Invite others from **Admin** (sidebar); only invited Gmail addresses get in, up to `MAX_USERS` people (15 by default; `render.yaml` sets 20).
 
-### Gmail: rejection emails move applications to Rejected (optional)
+### Gmail: emails move applications along the tracker (optional)
 
-**Settings → Gmail → Connect Gmail** gives the site read-only access to that person's mail. With every automatic fetch it looks for new emails that read like a rejection ("unfortunately… not moving forward", "regret to inform", "other candidates"…) and name the company of one of their Applied / Assessment / Interview applications, moves that application to **Rejected**, notes the email on its timeline and sends a phone notification. The first check looks back 30 days. Two open applications at the same company and an email that doesn't name the job title: left alone and listed in the card. Code: `src/server/services/gmail.ts` and `src/shared/core/rejection.ts`.
+**Settings → Gmail → Connect Gmail** gives the site read-only access to that person's mail. With every automatic fetch it reads new emails and, when one names the company of an Applied / Assessment / Interview application, moves it on: an assessment link (HackerRank, Codility, a take-home…) → **Assessment**, an interview invite or a recruiter asking for a call → **Interview**, a rejection → **Rejected**. Only ever forward. It notes the email on the application's timeline and sends a phone notification. Surveys, "we received your application" receipts and job alerts are ignored. The first check looks back 30 days. Several open applications at one company and an email that doesn't name the job title: left alone and listed in the card. Code: `src/server/services/gmail.ts` and `src/shared/core/application-emails.ts`.
 
 One-time setup in the same Google Cloud project:
 

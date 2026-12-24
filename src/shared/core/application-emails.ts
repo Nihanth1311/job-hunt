@@ -1,0 +1,184 @@
+// Reading emails about your applications: is this a rejection, an assessment to take, or a
+// next round (interview, a recruiter asking to talk)? And which of your applications is it about?
+// Pure functions (no network, no database), used by the Gmail check in server/services/gmail.ts.
+//
+// Deliberately cautious: a wrong guess changes a live application (and rejected ones are deleted
+// a day later). So an email must clearly read as one of these and name exactly one of your open
+// applications; anything unclear is left alone. Surveys, "we received your application" and job
+// alerts never count.
+
+/** Phrases recruiters use to say no. Matched against the subject and body, lowercased. */
+const REJECTION_PHRASES: RegExp[] = [
+  /\bunfortunately\b[^.]{0,200}\b(not|won't|will not|unable|cannot|can't|no longer|other candidates?|another candidate)\b/,
+  /\b(decided|chosen|elected|opted) (not )?to (move|go|proceed|continue|pursue)( forward)? with (other|another|different) (candidates?|applicants?|profiles?)/,
+  /\b(decided|chosen|elected|opted) not to (move|go|proceed|continue|progress|advance)\b/,
+  /\b(will|would|are|have) not (be )?(moving|move|proceed|proceeding|progressing|progress|advancing|taking) (forward|ahead|further)?/,
+  /\bnot (be )?(moving|move|proceed|proceeding|progressing|advancing) (forward|ahead|further) with your (application|candidacy|profile)/,
+  /\b(regret|sorry) to (inform|let you know|tell you|share)/,
+  /\b(you|your (application|profile|candidacy)) (has|have|was|were) not (been )?(selected|shortlisted|successful)/,
+  /\bnot (been )?(selected|shortlisted) (for|to)\b/,
+  /\bunsuccessful\b/,
+  /\bposition has (been|now been) filled\b/,
+  /\bpursue (other|another) (candidates?|applicants?)\b/,
+  /\bother candidates? whose (experience|qualifications|skills|profiles?)\b/,
+  /\bmore closely (match|matches|aligned?)\b/,
+  /\bnot (a|the right) (fit|match) (for|at) (this|the) (time|role|position)\b/,
+  /\bwe (are|will) unable to offer you\b/,
+  /\bkeep your (resume|cv|profile|details) on (file|record)\b/,
+];
+
+/** Emails that mention those words but aren't a no to you: job alerts, offers, interview invites. */
+const NOT_REJECTION: RegExp[] = [
+  /\b(congratulations|pleased to (offer|inform you that you)|offer letter|we('d| would) like to (invite|schedule|move forward with you))\b/,
+  /\b(job alert|jobs? (you may|you might) (like|be interested)|recommended jobs|new jobs? for you|unsubscribe from (these|this) (job )?alerts?)\b/,
+];
+
+const flat = (subject: string, body: string) => `${subject}\n${body}`.toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, " ");
+
+/** How strongly the email reads as a rejection: the number of distinct phrases found (0 = not one). */
+export function rejectionScore(subject: string, body: string): number {
+  const text = flat(subject, body);
+  if (NOT_REJECTION.some((r) => r.test(text))) return 0;
+  return REJECTION_PHRASES.filter((r) => r.test(text)).length;
+}
+
+/** Never an update about your application: feedback surveys, newsletters, job alerts. */
+const IGNORE: RegExp[] = [
+  /\b(survey|questionnaire|rate your (experience|interview|application)|how (did we do|was your (experience|interview))|share your feedback|give us (your )?feedback|candidate (experience|feedback) (survey|form))\b/,
+  /\b(job alert|jobs? (you may|you might) (like|be interested)|recommended jobs|new jobs? for you|unsubscribe from (these|this) (job )?alerts?|weekly digest|newsletter)\b/,
+];
+
+/** Online-test sites: an email from or linking to one of them is an assessment. */
+const TEST_SITES = /\b(hackerrank|hackerearth|codility|codesignal|mettl|testgorilla|imocha|coderbyte|testdome|glider\.ai|talview|amcat|interviewbit|doselect|hirepro|xobin|vervoe|criteria corp|shl\.com|pymetrics|harver)\b/;
+const ASSESSMENT_WORDS = /\b(online assessment|online test|coding (assessment|challenge|test|round|exercise)|technical (assessment|test|challenge)|take[- ]home (assignment|test|challenge|exercise|task)|aptitude test|assessment link|hiring (test|assessment)|skills? (test|assessment)|programming (test|challenge)|\boa\b)/;
+const INVITE_TO_DO = /\b(invite[sd]? you to (take|complete|attempt)|please (complete|take|attempt|finish)|you (have been|are|'ve been) invited to|complete (the|this|your) (assessment|test|challenge|assignment)|(start|begin|take) (the|your) (assessment|test|challenge)|link (to|for) (the|your) (assessment|test)|within \d+ (hours|days)|deadline|expires? (on|in))\b/;
+
+/** Video-interview sites, and scheduling links a recruiter sends to book a call. */
+const INTERVIEW_SITES = /\b(hirevue|karat|calendly\.com|goodtime\.io|cal\.com|modernloop|yardstik|brighthire)\b/;
+const INTERVIEW_PHRASES: RegExp[] = [
+  /\b(invite|invitation|invited|inviting) (you )?(to|for) (an? |the |your )?(\w+ )?(interview|phone screen|screening call|call|conversation|chat|discussion|round|meeting)\b/,
+  /\binterview (invitation|invite|scheduled|confirmation|details|request)\b/,
+  /\b(schedule|set up|arrange|book|line up) (a |an |your |the )?(\w+ )?(time|call|interview|chat|phone screen|conversation|meeting|discussion)\b/,
+  /\b(next round|next stage|next step in (the|our) (interview|hiring) process|shortlisted for (the )?(next|interview)|selected for (the )?(next|interview))/,
+  /\b(like|happy|pleased|excited|glad) to (move|take|invite) (you |your (application|candidacy|profile) )?(forward|ahead|to the next)/,
+  /\b(learn|know|hear|understand) more about (you|your (background|experience|profile))\b/,
+  /\b(quick|brief|short|introductory|intro) (call|chat|conversation|discussion)\b/,
+  /\bare you (available|free|open) (for|to) (a |an )?(call|chat|talk|discussion|interview|connect)/,
+  /\b(what|which) (time|day|slot)s? (works?|suits?|would work)\b/,
+  /\b(share|send|let me know) your availability\b/,
+  /\b(came across|reviewed|impressed (by|with)) your (profile|resume|cv|application)\b[^.]{0,120}\b(call|chat|talk|discuss|connect|interview)\b/,
+];
+/** "We received your application… if shortlisted we'll be in touch": not a next round yet. */
+const ONLY_RECEIVED = /\b(we('ve| have)? received your application|application (has been )?(received|submitted)|thank(s| you) for (applying|your application|submitting))\b/;
+const CONDITIONAL = /\bif (your|you|we|there)[^.]{0,80}\b(will|'ll|may)\b[^.]{0,80}\b(contact|reach out|be in touch|get back|schedule)/;
+
+export type EmailKind = "rejected" | "assessment" | "interview";
+
+/**
+ * What this email means for your application, or null for anything else. In order: surveys and
+ * alerts never count; a test to take wins (its fine print often says "unfortunately, if you don't
+ * finish…"); then a no; then an invitation to talk.
+ */
+export function classifyEmail(subject: string, body: string, from = ""): EmailKind | null {
+  const text = flat(subject, body);
+  const sender = from.toLowerCase();
+  if (IGNORE.some((r) => r.test(text))) return null;
+
+  const testSite = TEST_SITES.test(sender) || TEST_SITES.test(text);
+  if ((testSite || ASSESSMENT_WORDS.test(text)) && INVITE_TO_DO.test(text)) return "assessment";
+
+  if (rejectionScore(subject, body) > 0) return "rejected";
+
+  const interviewSignals = INTERVIEW_PHRASES.filter((r) => r.test(text)).length + (INTERVIEW_SITES.test(sender) || INTERVIEW_SITES.test(text) ? 1 : 0);
+  if (interviewSignals > 0) {
+    // A receipt that only promises to call if you're shortlisted is not an invitation.
+    if (ONLY_RECEIVED.test(text) && (CONDITIONAL.test(text) || interviewSignals < 2)) return null;
+    return "interview";
+  }
+  return null;
+}
+
+/** Where an application stands, for "forward only": an email never moves one back. */
+const STAGE: Record<string, number> = { saved: 0, applied: 1, assessment: 2, interview: 3 };
+
+/** The status this email moves an application to, or null when it would not move it forward. */
+export function nextStatus(current: string, kind: EmailKind): EmailKind | null {
+  if (!(current in STAGE)) return null; // offer, rejected: left alone
+  if (kind === "rejected") return current === "saved" ? null : "rejected";
+  return STAGE[kind] > STAGE[current] ? kind : null;
+}
+
+/** Words that say what kind of company it is, not which one. Dropped before matching names. */
+const COMPANY_NOISE = new Set([
+  "inc", "incorporated", "llc", "llp", "ltd", "limited", "pvt", "private", "plc", "corp", "corporation", "co", "company",
+  "gmbh", "ag", "sa", "bv", "the", "group", "holdings", "india", "technologies", "technology", "tech", "software",
+  "solutions", "services", "systems", "labs", "global", "international", "and", "of",
+]);
+
+/** "Acme Technologies Pvt. Ltd." → ["acme"]: the words that name the company. */
+export function companyWords(company: string): string[] {
+  return company
+    .toLowerCase()
+    .replace(/&/g, " and ")
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w && !COMPANY_NOISE.has(w));
+}
+
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Does this email name the company? Its words must appear together, as whole words, in the
+ * sender's name or address or in the subject or body. A one-word name shorter than 3 letters
+ * ("HP" is fine as "hp", but "a" is not) would match too much and is never matched.
+ */
+export function mentionsCompany(company: string, email: { from: string; subject: string; body: string }): boolean {
+  const words = companyWords(company);
+  if (!words.length || words.join("").length < 2) return false;
+  const name = new RegExp(`\\b${words.map(escape).join("[^a-z0-9]{0,3}")}\\b`);
+  // The address's domain without dots and dashes catches "careers@acmecorp.com" for "Acme Corp".
+  const squashed = words.join("");
+  const domain = (email.from.toLowerCase().match(/@([a-z0-9.-]+)/)?.[1] ?? "").replace(/[^a-z0-9]/g, "");
+  const text = `${email.from}\n${email.subject}\n${email.body}`.toLowerCase();
+  return name.test(text) || (squashed.length >= 4 && domain.includes(squashed));
+}
+
+/** Does the email name this job title (most of its words, in order)? Used to tell two applications at one company apart. */
+export function mentionsTitle(title: string, text: string): boolean {
+  const words = title.toLowerCase().split(/[^a-z0-9+#]+/).filter((w) => w.length > 1);
+  if (!words.length) return false;
+  const t = text.toLowerCase();
+  return new RegExp(words.map(escape).join("[^a-z0-9+#]{1,4}")).test(t);
+}
+
+export interface OpenApplication {
+  id: string;
+  status: string;
+  company: string;
+  title: string;
+  /** When you applied (or added it): an email from before then can't be about it. */
+  since: Date;
+}
+
+export interface EmailForMatch {
+  from: string;
+  subject: string;
+  body: string;
+  date: Date;
+}
+
+/**
+ * Which application this email is about, or null when none or more than one could be.
+ * Several open applications at the same company: the one whose title the email names, if
+ * exactly one does; otherwise none (it's left for you).
+ */
+export function matchApplication(email: EmailForMatch, open: OpenApplication[]): { id: string } | { ambiguous: OpenApplication[] } | null {
+  const candidates = open.filter((a) => email.date.getTime() >= a.since.getTime() - 86_400_000 && mentionsCompany(a.company, email));
+  if (!candidates.length) return null;
+  // A longer company name that matched beats a shorter one inside it ("Amazon Web Services" over "Amazon").
+  const longest = Math.max(...candidates.map((a) => companyWords(a.company).length));
+  const best = candidates.filter((a) => companyWords(a.company).length === longest);
+  if (best.length === 1) return { id: best[0].id };
+  const byTitle = best.filter((a) => mentionsTitle(a.title, `${email.subject}\n${email.body}`));
+  if (byTitle.length === 1) return { id: byTitle[0].id };
+  return { ambiguous: best };
+}

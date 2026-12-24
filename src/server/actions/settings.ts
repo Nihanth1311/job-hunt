@@ -14,7 +14,7 @@ import { rescoreAll } from "../services/jobs";
 import { sendTelegram } from "../notify/telegram";
 import { checkGmail, disconnectGmail } from "../services/gmail";
 import { getPreferences, getSecrets, savePreferences, saveProfile, SECRET_NAMES, setSecret, setTelegramEnabled, telegramEnabled, type SecretName } from "../services/settings";
-import type { Preferences, Profile } from "@/shared/types";
+import { STATUS_LABEL, type Preferences, type Profile } from "@/shared/types";
 
 const refreshAll = () => revalidatePath("/", "layout");
 
@@ -130,15 +130,15 @@ export async function setTelegramForEveryone(on: boolean): Promise<boolean> {
 
 // ---------- Gmail (rejection emails) ----------
 
-/** Read new mail for rejections now, instead of waiting for the next automatic check. */
+/** Read new mail about your applications now, instead of waiting for the next automatic check. */
 export async function checkGmailNow(): Promise<string> {
   const { id: uid } = await requireUser();
   try {
     const r = await checkGmail(uid);
     refreshAll();
     if (!r) return "Gmail isn't connected.";
-    if (!r.rejected.length) return r.read ? `Read ${r.read} possible rejection email${r.read === 1 ? "" : "s"}; none matched an open application.` : "No new rejection emails.";
-    return `Moved to Rejected: ${r.rejected.map((x) => x.company).join(", ")}.`;
+    if (!r.rejected.length) return r.read ? `Read ${r.read} new email${r.read === 1 ? "" : "s"}; none moved an open application.` : "No new emails about your applications.";
+    return `Moved: ${r.rejected.map((x) => `${x.company} → ${STATUS_LABEL[x.to ?? "rejected"]}`).join(", ")}.`;
   } catch (e) {
     refreshAll();
     return e instanceof Error ? e.message : String(e);

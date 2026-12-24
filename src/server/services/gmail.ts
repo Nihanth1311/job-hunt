@@ -6,15 +6,18 @@ import { sendPush } from "../notify/push";
 import { addEvent, setApplicationStatus } from "./applications";
 import { getState, setState } from "./settings";
 import { htmlToText } from "@/shared/core/text";
-import { matchRejection, rejectionScore, type OpenApplication } from "@/shared/core/rejection";
+import { classifyEmail, matchApplication, nextStatus, type EmailKind, type OpenApplication } from "@/shared/core/application-emails";
+import { STATUS_LABEL } from "@/shared/types";
 
-// Gmail: read your inbox for rejection emails and move those applications to Rejected.
+// Gmail: read your inbox for news about your applications and move them along the tracker:
+// a rejection → Rejected, a test to take (HackerRank, Codility…) → Assessment, an invitation to
+// talk (interview, a recruiter asking for a call) → Interview. Only ever forward.
 //
 // Connecting (Settings → Gmail) goes through Google's consent screen asking for read-only mail
 // access (routes under /api/auth/gmail). Google hands back a refresh token, kept here encrypted in
 // user_secrets like the other keys. On each scheduler pass, checkGmail() trades it for a short-lived
-// access token, searches for new emails that look like a "no", and for each one that names exactly
-// one of your open applications (shared/core/rejection.ts), sets that application to Rejected,
+// access token, searches for new emails that might be one of those, and for each one that names exactly
+// one of your open applications (shared/core/application-emails.ts), moves that application on,
 // notes the email on its timeline and sends you a notification. Nothing is ever sent, changed or
 // deleted in Gmail.
 
@@ -29,11 +32,16 @@ const MAX_MESSAGES = 60;
 /** Message ids already read, so an overlapping check doesn't read them twice. */
 const SEEN_KEEP = 800;
 
-/** Which statuses count as "still open": a rejection email can only close these. */
+/** Applications an email can be about: still open, not yet an offer. (Saved ones: you haven't applied yet.) */
 const OPEN_STATUSES = ["applied", "assessment", "interview"] as const;
 
-/** Gmail's own search narrows the inbox to emails that might be rejections before any are read. */
+/** Gmail's own search narrows the inbox to emails that might be about an application before any are read. */
 const SEARCH_WORDS = [
+  // next steps
+  "assessment", "hackerrank", "hackerearth", "codility", "codesignal", "mettl", "testgorilla", "imocha", '"coding test"',
+  '"coding challenge"', '"online test"', '"take-home"', "interview", "calendly", "hirevue", "karat", '"next round"', '"phone screen"',
+  '"your availability"', '"quick call"', '"know more about you"', '"learn more about you"', '"schedule a call"',
+  // a no
   "unfortunately", '"regret to inform"', '"move forward"', '"moving forward"', '"other candidates"', '"not been selected"',
   '"not selected"', "unsuccessful", '"not to proceed"', '"not proceed"', '"position has been filled"', '"pursue other"',
   '"more closely"', '"not be progressing"', '"not progress"',
@@ -41,19 +49,26 @@ const SEARCH_WORDS = [
 
 export interface GmailRejection {
   at: string;
+  /** The status it was moved to (missing on entries from before assessments and interviews counted: rejected). */
+  to?: EmailKind;
   applicationId: string;
   company: string;
   title: string;
   subject: string;
 }
 
+/** Bumped when the kinds of email read change, so the next check looks back the full 30 days again. */
+const READER_VERSION = 2;
+
 export interface GmailStatus {
   email: string;
+  /** READER_VERSION of the last check (missing: rejections only). */
+  version?: number;
   connectedAt: string;
   lastCheckAt?: string;
   /** Set when the last check failed; cleared by the next one that works. */
   error?: string;
-  /** "No" emails about more than one open application at a company: left for you. */
+  /** Emails about more than one open application at a company: left for you. */
   unsure?: { at: string; subject: string; company: string }[];
   recent: GmailRejection[];
 }
@@ -170,7 +185,7 @@ export async function checkGmail(userId: string): Promise<GmailCheckResult | nul
   try {
     const result = await runCheck(userId, status, refresh);
     const recent = [...result.rejected, ...status.recent].slice(0, 20);
-    await setState(userId, "gmail", { ...status, recent, unsure: result.unsure, lastCheckAt: startedAt.toISOString(), error: undefined });
+    await setState(userId, "gmail", { ...status, recent, unsure: result.unsure, lastCheckAt: startedAt.toISOString(), version: READER_VERSION, error: undefined });
     return { read: result.read, rejected: result.rejected };
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
@@ -192,10 +207,10 @@ async function runCheck(userId: string, status: GmailStatus, refresh: string) {
       .select()
       .from(schema.applications)
       .where(and(eq(schema.applications.userId, userId), inArray(schema.applications.status, [...OPEN_STATUSES])))
-  ).map((a) => ({ id: a.id, company: a.company, title: a.title, since: a.appliedAt ?? a.createdAt }));
+  ).map((a) => ({ id: a.id, status: a.status, company: a.company, title: a.title, since: a.appliedAt ?? a.createdAt }));
   if (!open.length) return { read: 0, rejected: [], unsure: status.unsure ?? [] };
 
-  const from = status.lastCheckAt
+  const from = status.lastCheckAt && status.version === READER_VERSION
     ? new Date(new Date(status.lastCheckAt).getTime() - OVERLAP_MS)
     : new Date(Date.now() - FIRST_LOOKBACK_DAYS * 86_400_000);
   const q = `after:${Math.floor(from.getTime() / 1000)} -in:sent -in:chats -in:drafts {${SEARCH_WORDS.join(" ")}}`;
@@ -205,7 +220,6 @@ async function runCheck(userId: string, status: GmailStatus, refresh: string) {
   const fresh = (list.messages ?? []).filter((m) => !seen.has(m.id));
   const rejected: GmailRejection[] = [];
   const unsure = [...(status.unsure ?? [])];
-  const closed = new Set<string>();
 
   // Oldest first, so the timeline reads in order.
   const messages: Message[] = [];
@@ -216,27 +230,43 @@ async function runCheck(userId: string, status: GmailStatus, refresh: string) {
     seen.add(msg.id);
     const subject = header(msg.payload, "subject");
     const email = { from: header(msg.payload, "from"), subject, body: bodyText(msg.payload).slice(0, 8000), date: new Date(Number(msg.internalDate)) };
-    if (rejectionScore(email.subject, email.body) === 0) continue;
-    const match = matchRejection(email, open.filter((a) => !closed.has(a.id)));
+    const kind = classifyEmail(email.subject, email.body, email.from);
+    if (!kind) continue;
+    // Matched against every open application, even ones this email can't move: a reminder about a
+    // test you're already at Assessment for must find that application, not another one there.
+    const match = matchApplication(email, open);
     if (!match) continue;
     if ("ambiguous" in match) {
-      unsure.unshift({ at: email.date.toISOString(), subject: subject.slice(0, 200), company: match.ambiguous[0].company });
+      if (match.ambiguous.some((a) => nextStatus(a.status, kind))) {
+        unsure.unshift({ at: email.date.toISOString(), subject: subject.slice(0, 200), company: match.ambiguous[0].company });
+      }
       continue;
     }
     const app = open.find((a) => a.id === match.id)!;
-    closed.add(app.id);
-    await setApplicationStatus(userId, app.id, "rejected");
-    await addEvent(app.id, "note", `Rejection email (${email.date.toISOString().slice(0, 10)}): “${subject}” from ${email.from}. Moved to Rejected automatically.`);
-    rejected.push({ at: email.date.toISOString(), applicationId: app.id, company: app.company, title: app.title, subject: subject.slice(0, 200) });
+    const to = nextStatus(app.status, kind);
+    if (!to) continue; // already there or further along
+    app.status = to;
+    await setApplicationStatus(userId, app.id, to);
+    const what = to === "rejected" ? "Rejection email" : to === "assessment" ? "Assessment email" : "Next-round email";
+    await addEvent(app.id, "note", `${what} (${email.date.toISOString().slice(0, 10)}): “${subject}” from ${email.from}. Moved to ${STATUS_LABEL[to]} automatically.`);
+    rejected.push({ at: email.date.toISOString(), to, applicationId: app.id, company: app.company, title: app.title, subject: subject.slice(0, 200) });
   }
 
   await setState(userId, "gmailSeen", [...seen].slice(-SEEN_KEEP));
   if (rejected.length) {
-    const names = rejected.map((r) => r.company).join(", ");
+    const lines = rejected.map((r) => `${r.company} → ${STATUS_LABEL[r.to ?? "rejected"]}`).join(", ");
+    const one = rejected[0];
     await sendPush(userId, {
-      title: rejected.length === 1 ? `Rejected: ${rejected[0].company}` : `${rejected.length} rejections from Gmail`,
-      body: `Moved to Rejected from your email: ${names}. Wrong? Open the tracker and change it back.`,
-      url: "/tracker",
+      title:
+        rejected.length > 1
+          ? `${rejected.length} application updates from Gmail`
+          : one.to === "assessment"
+            ? `Assessment: ${one.company}`
+            : one.to === "interview"
+              ? `Next round: ${one.company}`
+              : `Rejected: ${one.company}`,
+      body: `From your email: ${lines}. Wrong? Open the tracker and change it.`,
+      url: rejected.length === 1 ? `/tracker/${one.applicationId}` : "/tracker",
     }).catch(() => 0);
   }
   return { read: messages.length, rejected, unsure: unsure.slice(0, 10) };

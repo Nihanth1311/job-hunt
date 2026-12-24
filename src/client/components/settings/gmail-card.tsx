@@ -5,7 +5,13 @@ import { API } from "@/client/api/endpoints";
 import { checkGmailNow, disconnectGmailAction } from "@/server/actions/settings";
 import { Badge, Button, buttonClass, Card, CardTitle, Icon } from "../ui";
 
-type Recent = { company: string; title: string; subject: string; when: string; applicationId: string };
+type Recent = { company: string; title: string; subject: string; when: string; applicationId: string; to?: "rejected" | "assessment" | "interview" };
+
+const MOVED: Record<NonNullable<Recent["to"]>, { label: string; tone: "bad" | "accent" | "good" }> = {
+  rejected: { label: "Rejected", tone: "bad" },
+  assessment: { label: "Assessment", tone: "accent" },
+  interview: { label: "Interview", tone: "good" },
+};
 
 /** What came back from Google's consent screen (?gmail=… on the Settings address). */
 const RESULT: Record<string, string> = {
@@ -18,7 +24,8 @@ const RESULT: Record<string, string> = {
 };
 
 /**
- * Connect Gmail so rejection emails move applications to Rejected on their own.
+ * Connect Gmail so emails about your applications move them along the tracker on their own:
+ * a rejection → Rejected, a test to take → Assessment, an invitation to talk → Interview.
  * Read-only: the site never sends, changes or deletes mail.
  */
 export function GmailCard({
@@ -51,12 +58,14 @@ export function GmailCard({
           </Badge>
         }
       >
-        Gmail: rejection emails
+        Gmail: application updates
       </CardTitle>
       <p className="-mt-2 max-w-2xl text-sm text-muted">
-        When a company emails you a rejection, the application moves to <b>Rejected</b> in your tracker on its own, and you get a
-        notification. Job Hunt only reads mail: it never sends, changes or deletes anything. An email has to read like a rejection and
-        name the company of one of your Applied, Assessment or Interview applications.
+        Emails from companies move your applications along the tracker on their own, and you get a notification: an assessment link
+        (HackerRank, Codility, a take-home…) → <b>Assessment</b>; an interview invite or a recruiter asking for a call → <b>Interview</b>;
+        a rejection → <b>Rejected</b>. Only ever forward, and only for your Applied, Assessment and Interview applications whose company
+        the email names. Surveys, &quot;we received your application&quot; and job alerts are ignored. Job Hunt only reads mail: it never
+        sends, changes or deletes anything.
       </p>
 
       {email ? (
@@ -99,7 +108,7 @@ export function GmailCard({
 
       {recent.length > 0 && (
         <div className="mt-5 border-t border-line pt-4">
-          <p className="mb-2 text-xs font-medium text-muted">Moved to Rejected from your email</p>
+          <p className="mb-2 text-xs font-medium text-muted">Moved from your email</p>
           <ul className="space-y-1.5 text-sm">
             {recent.map((r, i) => (
               <li key={`${r.applicationId}-${i}`} className="flex flex-wrap justify-between gap-x-3">
@@ -107,17 +116,20 @@ export function GmailCard({
                   <b>{r.company}</b> <span className="text-muted">· {r.title}</span>
                   <span className="block text-xs text-muted">“{r.subject}”</span>
                 </span>
-                <span className="text-xs text-muted">{r.when}</span>
+                <span className="flex items-start gap-2 text-xs text-muted">
+                  <Badge tone={MOVED[r.to ?? "rejected"].tone}>{MOVED[r.to ?? "rejected"].label}</Badge>
+                  {r.when}
+                </span>
               </li>
             ))}
           </ul>
-          <p className="mt-2 text-xs text-muted">Rejected applications are cleared from the tracker a day later. Got one wrong? Change its status back in the tracker.</p>
+          <p className="mt-2 text-xs text-muted">Rejected applications are cleared from the tracker a day later. Got one wrong? Change its status in the tracker.</p>
         </div>
       )}
 
       {unsure.length > 0 && (
         <div className="mt-4 rounded-lg bg-surface-2 p-3 text-xs">
-          <p className="mb-1 font-medium">Left for you: a rejection, but you have more than one open application there</p>
+          <p className="mb-1 font-medium">Left for you: about one of several open applications at the same company</p>
           <ul className="space-y-0.5 text-muted">
             {unsure.map((u, i) => (
               <li key={i}>
