@@ -1,4 +1,5 @@
 import "server-only";
+import { inflateSync } from "node:zlib";
 import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "../db";
 import { getProfile } from "./settings";
@@ -14,6 +15,30 @@ import { TRACK_TITLE, type Track } from "@/shared/types";
 export const MAX_PDF_BYTES = 5 * 1024 * 1024;
 
 export type Compiled = { pdf: Buffer } | { error: string };
+
+/**
+ * How many pages a PDF has, or null when it can't tell. pdfLaTeX packs its page objects into
+ * compressed object streams, so those are unpacked and searched too.
+ */
+export function pdfPages(pdf: Buffer): number | null {
+  const PAGE = /\/Type\s*\/Page(?![a-zA-Z])/g;
+  let n = (pdf.toString("latin1").match(PAGE) ?? []).length;
+  let at = 0;
+  for (;;) {
+    const start = pdf.indexOf("stream", at);
+    if (start < 0) break;
+    const body = start + (pdf[start + 6] === 0x0d ? 8 : 7);
+    const end = pdf.indexOf("endstream", body);
+    if (end < 0) break;
+    at = end + 9;
+    try {
+      n += (inflateSync(pdf.subarray(body, end)).toString("latin1").match(PAGE) ?? []).length;
+    } catch {
+      // not a compressed stream (an image, a font): nothing to count
+    }
+  }
+  return n || null;
+}
 
 /** LaTeX → PDF. Tries a second compiler only when the first can't be reached (not when the LaTeX has a mistake). */
 export async function compileLatex(code: string): Promise<Compiled> {

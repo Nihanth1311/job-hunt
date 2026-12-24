@@ -54,14 +54,27 @@ export function meetsTarget(score: ResumeScore): boolean {
   return score.score !== null && score.score >= TARGET_SCORE && score.parts.skills >= SKILLS_TARGET;
 }
 
-/** Which try to keep: one that meets the skills target beats one that doesn't, then the higher score. */
-export function betterTry(a: ResumeScore | null, b: { score: number | null; skills?: number } | undefined): boolean {
-  if (!a) return false;
+/** A try as it's compared for keeping: its score, skills part and whether it fits one page. */
+export interface TryRank {
+  score: number | null;
+  skills?: number;
+  /** False when the PDF ran past one page; undefined when the page count is unknown. */
+  onePage?: boolean;
+}
+
+/** Which try to keep: one page beats two, then meeting the skills target, then the higher score. */
+export function betterTry(a: TryRank, b: TryRank | undefined): boolean {
   if (!b) return true;
-  const aOk = a.parts.skills >= SKILLS_TARGET;
-  const bOk = (b.skills ?? 0) >= SKILLS_TARGET;
-  if (aOk !== bOk) return aOk;
+  const fits = (t: TryRank) => t.onePage !== false;
+  if (fits(a) !== fits(b)) return fits(a);
+  const ok = (t: TryRank) => (t.skills ?? 0) >= SKILLS_TARGET;
+  if (ok(a) !== ok(b)) return ok(a);
   return (a.score ?? -1) > (b.score ?? -1);
+}
+
+/** What to tell Claude when the PDF ran past one page. */
+export function overflowProblem(pages: number): string {
+  return `The PDF is ${pages} pages; it must fit on exactly 1 page (a line spilling over is a failed resume). Make it shorter without dropping job skills: cut the weakest project bullet or the weakest bullet of an older role, keep every bullet under 25 words, and keep Education with its CGPA line on page 1. Don't shrink the font or margins.`;
 }
 
 const WHERE: Record<SkillCheck["shown"], string> = {
