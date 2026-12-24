@@ -8,21 +8,18 @@
 import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
-import { createApplication, ownApplication } from "../services/applications";
+import { createApplication } from "../services/applications";
 import { requireUser } from "../auth";
 import { isLatex } from "@/shared/core/latex";
 import { looksLikeCompanySite } from "@/shared/core/links";
 import { getDb, schema } from "../db";
 import { insertJobs, toNewJob } from "../services/jobs";
-import { getJob } from "../services/queries";
 import { compileLatex, saveResumeFile } from "../services/resume-files";
+import { asTrack, insertResumeVersion, MAX_RESUME_CHARS } from "../services/resumes";
 import { getPreferences, getProfile } from "../services/settings";
-import { resumeName, TRACKS, type Track } from "@/shared/types";
+import { resumeName } from "@/shared/types";
 
 const refreshAll = () => revalidatePath("/", "layout");
-/** Longest resume text or LaTeX accepted (a full two-page LaTeX resume is about 10,000 characters). */
-const MAX_RESUME_CHARS = 200_000;
-const asTrack = (s: unknown): Track => (TRACKS.includes(s as Track) ? (s as Track) : "fullstack");
 
 /**
  * Save a base resume. LaTeX is compiled to a PDF first: if it has a mistake nothing is saved
@@ -56,35 +53,8 @@ export async function saveResumeVersion(input: {
   applicationId?: string | null;
 }): Promise<string | null> {
   const { id: uid } = await requireUser();
-  if (typeof input?.content !== "string" || !input.content.trim() || input.content.length > MAX_RESUME_CHARS) return null;
-  const db = await getDb();
-  // Only link to this person's own job and tracker entry.
-  const job = input.jobId ? await getJob(uid, input.jobId) : null;
-  const jobId = job ? job.id : null;
-  let applicationId = input.applicationId && (await ownApplication(uid, input.applicationId)) ? input.applicationId : null;
-  if (!applicationId && jobId) {
-    const [app] = await db
-      .select()
-      .from(schema.applications)
-      .where(and(eq(schema.applications.jobId, jobId), eq(schema.applications.userId, uid)));
-    applicationId = app?.id ?? null;
-  }
-  const id = randomUUID();
-  await db.insert(schema.resumeVersions).values({
-    id,
-    userId: uid,
-    track: asTrack(input.track),
-    label: resumeName(asTrack(input.track), job, String(input.label ?? "").trim().slice(0, 80) || "Tailored"),
-    content: input.content.trim(),
-    jobId,
-    applicationId,
-  });
-  // Make the PDF now, so Preview and Download are instant. A mistake isn't fatal: the PDF is tried again on Preview.
-  if (isLatex(input.content)) {
-    const out = await compileLatex(input.content.trim());
-    if ("pdf" in out) await saveResumeFile(uid, id, { source: "latex", fileName: "Resume.pdf", pdf: out.pdf });
-  }
-  refreshAll();
+  const id = await insertResumeVersion(uid, input);
+  if (id) refreshAll();
   return id;
 }
 

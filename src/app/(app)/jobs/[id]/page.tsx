@@ -21,6 +21,7 @@ import { allResumes, getBaseResumes, jobPageData } from "@/server/services/queri
 import { requireUser } from "@/server/auth";
 import { getPreferences, getProfile, getSecrets, getState } from "@/server/services/settings";
 import { helperOnline, latestRun, resolveApplyTarget } from "@/server/services/autofill";
+import { latestTailor } from "@/server/services/tailor";
 import { STATUS_LABEL, TRACK_LABEL, TRACK_TITLE, type AppStatus, type Preferences, type Track } from "@/shared/types";
 
 export async function generateMetadata({ params }: PageProps<"/jobs/[id]">): Promise<Metadata> {
@@ -32,7 +33,7 @@ export async function generateMetadata({ params }: PageProps<"/jobs/[id]">): Pro
 export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
   const { id } = await params;
   const { id: uid } = await requireUser();
-  const [data, profile, prefs, bases, secrets, usable, lastRun] = await Promise.all([
+  const [data, profile, prefs, bases, secrets, usable, lastRun, macRun] = await Promise.all([
     jobPageData(uid, id),
     getProfile(uid),
     getPreferences(uid),
@@ -40,6 +41,7 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
     getSecrets(uid),
     allResumes(uid),
     latestRun(uid, id),
+    latestTailor(uid, id),
   ]);
   if (!data) {
     // A link someone shared from their feed: open (or add) the same job in this person's feed.
@@ -198,6 +200,7 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
             suggestedTrack={track}
             versions={versions.map((v) => ({ id: v.id, label: v.label, track: v.track, createdAt: v.createdAt, pdf: isLatex(v.content), score: scoreResume(job, v.content, profile, prefs) }))}
             isPreview={job.descriptionIsPreview}
+            macTailor={{ run: macRun, online: helperOnline(uid) }}
           />
           </div>
         </div>

@@ -10,6 +10,8 @@ import { scoreResume, type ResumeScore } from "@/shared/core/resume-score";
 import { formatDateTime } from "@/shared/format";
 import { TRACK_LABEL, TRACK_TITLE, TRACKS, type Preferences, type Profile, type Track } from "@/shared/types";
 import { useSendToClaude } from "./claude";
+import { MacTailor } from "./mac-tailor";
+import type { TailorRunView } from "@/shared/tailor";
 import { DownloadButton } from "./download-button";
 import { PreviewButton } from "./resume-preview";
 import { ResumeScoreCard, ScoreBadge, ScoreHint } from "./resume-score-view";
@@ -41,6 +43,7 @@ export function TailorResume({
   suggestedTrack,
   versions,
   isPreview,
+  macTailor,
 }: {
   job: JobInput;
   jobId: string;
@@ -52,6 +55,8 @@ export function TailorResume({
   suggestedTrack: Track;
   versions: ResumeVersionItem[];
   isPreview: boolean;
+  /** The latest "Tailor with Claude on my Mac" run for this job, and whether the helper is running now. */
+  macTailor: { run: TailorRunView | null; online: boolean };
 }) {
   const [track, setTrack] = useState<Track>(suggestedTrack);
   const [showMessage, setShowMessage] = useState(false);
@@ -193,6 +198,7 @@ export function TailorResume({
 
         {/* Step 2 */}
         <Step n={2} title="Let Claude tailor it" done={claude.state === "copied"}>
+          <MacTailor jobId={jobId} track={track} canStart={canStart} initial={macTailor.run} online={macTailor.online} />
           <div className="mb-4 rounded-lg bg-surface-2 px-4 py-3 text-sm">
             <p className="mb-2 font-medium">What Claude does, in one reply</p>
             <ol className="list-decimal space-y-1 pl-5 text-muted">

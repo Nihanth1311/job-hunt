@@ -38,7 +38,9 @@ export function HelperCard({ devices, online, siteUrl }: { devices: Device[]; on
       </CardTitle>
       <p className="-mt-2 max-w-2xl text-sm text-muted">
         A small program on your laptop that fills application forms in Chrome for the jobs you press <b>Autofill</b> on. It never presses
-        Submit: you check the form and submit it yourself.
+        Submit: you check the form and submit it yourself. It also writes resumes when you press <b>Tailor on my Mac</b> on a job, with
+        Claude Code and your Claude plan: install it once with <code>curl -fsSL https://claude.ai/install.sh | bash</code>, then run{" "}
+        <code>claude auth login</code>.
       </p>
 
       {token ? (

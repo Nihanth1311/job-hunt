@@ -1,0 +1,223 @@
+import "server-only";
+import { randomUUID } from "node:crypto";
+import { analyzeJob } from "@/shared/core/analyze";
+import { extractLatex, isLatex } from "@/shared/core/latex";
+import { buildJobPrompt } from "@/shared/core/prompts";
+import { scoreResume } from "@/shared/core/resume-score";
+import { feedbackFor, MAX_TRIES, TAILOR_ACTIVE, TARGET_SCORE, type TailorReply, type TailorRunView, type TailorStatus, type TailorTask, type TailorTry } from "@/shared/tailor";
+import { TRACK_LABEL, type Track } from "@/shared/types";
+import { getBaseResumes, getJob } from "./queries";
+import { compileLatex } from "./resume-files";
+import { insertResumeVersion, asTrack } from "./resumes";
+import { getPreferences, getProfile, getState, setState } from "./settings";
+
+// "Tailor with Claude on my Mac" (shared/tailor.ts says what it is). The site keeps each run in the
+// person's state (state:tailorRuns, the latest few), hands the prompt to the laptop helper, scores
+// every try the helper sends back, and answers "done" or "fix these points". The best try is saved
+// to the job as a resume when the run ends, whatever its score.
+
+interface Run {
+  id: string;
+  jobId: string;
+  track: Track;
+  status: TailorStatus;
+  message: string;
+  prompt: string;
+  tries: TailorTry[];
+  /** The best try so far, kept until the run ends and it's saved. */
+  best?: { score: number | null; latex: string };
+  resumeId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+const KEEP = 10;
+/** A try the helper took longer than this over (Mac asleep, helper stopped): the run is given up. */
+const STALE_MS = 20 * 60_000;
+
+const g = globalThis as unknown as { __tailorPending?: Set<string>; __tailorChecked?: Map<string, number> };
+/** Someone queued a run here since the helper last looked: its next poll reads the state. */
+const pending = (g.__tailorPending ??= new Set());
+/** When the state was last read for a poll; read again every few minutes anyway (a run queued before a restart). */
+const checkedAt = (g.__tailorChecked ??= new Map());
+const RECHECK_MS = 5 * 60_000;
+
+const load = async (uid: string) => (await getState<Run[]>(uid, "tailorRuns")) ?? [];
+const store = (uid: string, runs: Run[]) => setState(uid, "tailorRuns", runs.slice(0, KEEP));
+
+async function update(uid: string, id: string, change: (r: Run) => void): Promise<Run | null> {
+  const runs = await load(uid);
+  const run = runs.find((r) => r.id === id);
+  if (!run) return null;
+  change(run);
+  run.updatedAt = new Date().toISOString();
+  await store(uid, runs);
+  return run;
+}
+
+function view(r: Run): TailorRunView {
+  const scores = r.tries.map((t) => t.score).filter((s): s is number => s !== null);
+  return {
+    id: r.id,
+    status: r.status,
+    message: r.message,
+    tries: r.tries,
+    resumeId: r.resumeId ?? null,
+    bestScore: scores.length ? Math.max(...scores) : null,
+    updatedAt: r.updatedAt,
+  };
+}
+
+/** The latest run for this job, for the job page. A run the helper went quiet on ends here. */
+export async function latestTailor(uid: string, jobId: string): Promise<TailorRunView | null> {
+  const run = (await load(uid)).find((r) => r.jobId === jobId);
+  if (!run) return null;
+  if (run.status === "writing" && Date.now() - new Date(run.updatedAt).getTime() > STALE_MS) {
+    return view((await finish(uid, run.id, "The helper stopped answering (Mac asleep, or the helper was closed).")) ?? run);
+  }
+  return view(run);
+}
+
+/** Ask for a resume for this job: the prompt is the job page's own "tailor" prompt for this role. */
+export async function queueTailor(uid: string, jobId: string, track: string): Promise<TailorRunView | { error: string }> {
+  const [job, profile, prefs, bases] = await Promise.all([getJob(uid, jobId), getProfile(uid), getPreferences(uid), getBaseResumes(uid)]);
+  if (!job) return { error: "That job isn't in your feed." };
+  const t = asTrack(track);
+  const base = bases[t]?.content ?? "";
+  if (!base.trim() && !profile.masterResume.trim()) return { error: `Add a ${TRACK_LABEL[t]} base resume (or your master resume in Profile) first.` };
+
+  const runs = await load(uid);
+  const active = runs.find((r) => r.jobId === jobId && TAILOR_ACTIVE.includes(r.status));
+  if (active) return view(active);
+
+  const jobInput = {
+    title: job.title,
+    company: job.company,
+    location: job.location,
+    url: job.companyUrl ?? job.url ?? "",
+    description: job.description,
+    descriptionIsPreview: job.descriptionIsPreview,
+  };
+  const analysis = analyzeJob({ title: job.title, description: job.description }, profile, prefs);
+  const now = new Date().toISOString();
+  const run: Run = {
+    id: randomUUID(),
+    jobId,
+    track: t,
+    status: "queued",
+    message: "Waiting for the helper on your Mac…",
+    prompt: buildJobPrompt("tailor", { job: jobInput, analysis, track: t, baseResume: base, profile }),
+    tries: [],
+    createdAt: now,
+    updatedAt: now,
+  };
+  await store(uid, [run, ...runs]);
+  pending.add(uid);
+  return view(run);
+}
+
+export async function cancelTailor(uid: string, runId: string): Promise<void> {
+  await update(uid, runId, (r) => {
+    if (!TAILOR_ACTIVE.includes(r.status)) return;
+    r.status = "cancelled";
+    r.message = "Cancelled.";
+    delete r.best;
+  });
+}
+
+/** For the helper's poll: the next queued run, claimed. Answered from memory when nothing was queued. */
+export async function nextTailorTask(uid: string, force = false): Promise<TailorTask | null> {
+  if (!force && !pending.has(uid) && Date.now() - (checkedAt.get(uid) ?? 0) < RECHECK_MS) return null;
+  pending.delete(uid);
+  checkedAt.set(uid, Date.now());
+  const runs = await load(uid);
+  const run = [...runs].reverse().find((r) => r.status === "queued");
+  if (!run) return null;
+  run.status = "writing";
+  run.message = "Claude is writing try 1…";
+  run.updatedAt = new Date().toISOString();
+  await store(uid, runs);
+  const job = await getJob(uid, run.jobId);
+  return { runId: run.id, job: { title: job?.title ?? "", company: job?.company ?? "" }, prompt: run.prompt, attempt: 1 };
+}
+
+/**
+ * One try from the helper: Claude's reply (or why there's none). Scored like the job page scores a
+ * pasted resume; a resume that reaches the target must also compile. Answers "done", or the points
+ * to fix for the next try.
+ */
+export async function reportTry(uid: string, runId: string, input: { reply?: string; error?: string }): Promise<TailorReply | null> {
+  const runs = await load(uid);
+  const run = runs.find((r) => r.id === runId);
+  if (!run) return null;
+  if (run.status !== "writing") return { done: true, message: run.status === "cancelled" ? "Cancelled on the site." : run.message };
+
+  if (input.error) {
+    const done = await finish(uid, runId, `Claude Code couldn't write it: ${input.error}`);
+    return { done: true, message: done?.message ?? input.error };
+  }
+
+  const [job, profile, prefs, bases] = await Promise.all([getJob(uid, run.jobId), getProfile(uid), getPreferences(uid), getBaseResumes(uid)]);
+  // What Claude started from: a skill written there is yours, even if it's not in Profile → Skills.
+  const source = `${bases[run.track]?.content ?? ""}\n${profile.masterResume}`;
+  if (!job) return { done: true, message: (await finish(uid, runId, "The job was deleted."))?.message ?? "" };
+  const reply = input.reply ?? "";
+  const latex = isLatex(reply) ? extractLatex(reply) : "";
+  const attempt = run.tries.length + 1;
+  const at = new Date().toISOString();
+  let tryRecord: TailorTry;
+  let feedback: string;
+
+  if (!latex) {
+    tryRecord = { at, score: null, problem: "No LaTeX resume in the reply" };
+    feedback = "Your reply had no LaTeX resume in it.\n\nReply with ONLY the complete LaTeX resume document, from \\documentclass to \\end{document}, nothing before or after.";
+  } else {
+    const score = scoreResume(job, latex, profile, prefs);
+    let problem: string | undefined;
+    // Only a resume good enough to stop on is compiled each time: that's the one that gets saved.
+    if (score.score === null || score.score >= TARGET_SCORE) {
+      const out = await compileLatex(latex);
+      if ("error" in out && !/can't be reached/.test(out.error)) problem = `The LaTeX doesn't compile: ${out.error.slice(0, 300)}`;
+    }
+    tryRecord = { at, score: score.score, problem };
+    feedback = feedbackFor(score, problem, source);
+    if (!problem && (run.best === undefined || (score.score ?? -1) > (run.best.score ?? -1))) run.best = { score: score.score, latex };
+    if (!problem && (score.score === null || score.score >= TARGET_SCORE)) {
+      run.tries.push(tryRecord);
+      await store(uid, runs);
+      const done = await finish(uid, runId, score.score === null ? "Saved. (This posting names no skills the screener knows, so it couldn't be scored.)" : `Saved: scored ${score.score} on try ${attempt}.`);
+      return { done: true, message: done?.message ?? "" };
+    }
+  }
+
+  run.tries.push(tryRecord);
+  if (attempt >= MAX_TRIES) {
+    await store(uid, runs);
+    const best = run.best?.score;
+    const done = await finish(uid, runId, best != null ? `Best was ${best} after ${attempt} tries; saved that one. Check its tips below.` : `No usable resume after ${attempt} tries.`);
+    return { done: true, message: done?.message ?? "" };
+  }
+  run.message = `Try ${attempt} scored ${tryRecord.score ?? "–"}${tryRecord.problem ? ` (${tryRecord.problem.slice(0, 80)})` : ""}. Claude is fixing it (try ${attempt + 1})…`;
+  run.updatedAt = at;
+  await store(uid, runs);
+  return { done: false, feedback, attempt: attempt + 1 };
+}
+
+/** End a run: save its best try to the job, and say how it went. */
+async function finish(uid: string, runId: string, message: string): Promise<Run | null> {
+  const runs = await load(uid);
+  const run = runs.find((r) => r.id === runId);
+  if (!run) return null;
+  if (run.best) {
+    const label = `Claude on Mac${run.best.score !== null ? ` · ${run.best.score}` : ""}`;
+    const id = await insertResumeVersion(uid, { track: run.track, content: run.best.latex, label, jobId: run.jobId });
+    if (id) run.resumeId = id;
+  }
+  run.status = run.resumeId ? "done" : "error";
+  run.message = message;
+  delete run.best;
+  run.prompt = ""; // not needed any more; keeps the stored state small
+  run.updatedAt = new Date().toISOString();
+  await store(uid, runs);
+  return run;
+}

@@ -106,6 +106,19 @@ Fills application forms in Chrome on your laptop (it needs Google Chrome):
 5. Check the form in Chrome and press **Submit** yourself. The job moves to **Applied** in your tracker.
 6. A site won't let you sign in in the helper's Chrome (Google or Microsoft accounts, "Continue with Google / LinkedIn" buttons on job boards, some company sites)? Stop the helper, run `npm run helper -- signin` (opens Google and LinkedIn) or `npm run helper -- signin <the sign-in page's address>`, sign in in the ordinary Chrome window that opens, and quit it (Cmd+Q). The helper's Chrome is then signed in too; signed in to Google once, every site's "Continue with Google" works there.
 
+### Tailor on my Mac: Claude Code writes the resume until it scores 90
+
+On a job page, step 2 of **Tailor your resume** has **Tailor on my Mac**. The helper writes the resume with Claude Code, using your Claude subscription (no API key, no extra cost; it counts toward your plan's usage limit). The site scores each try with the same screener as the job page and sends the misses back to the same Claude conversation, up to 4 tries, stopping at 90. The best try is saved to the job (it must compile), ready to preview, download or send with Autofill. Skills that aren't in your Profile or in the resume Claude starts from are named as off-limits, so it never invents them.
+
+Once on your Mac:
+
+```bash
+curl -fsSL https://claude.ai/install.sh | bash
+claude auth login
+```
+
+Then keep `npm run helper` running and press the button. It uses Sonnet; `TAILOR_MODEL=opus npm run helper` to use Opus. Code: `helper/tailor.ts`, `src/server/services/tailor.ts`, `src/shared/tailor.ts`.
+
 The helper never presses Submit, never ticks agreements or consent boxes, and never types passwords. It stops by itself after 30 minutes with nothing to do (`HELPER_IDLE_MINUTES` changes that). Its files live in `~/.jobhunt-helper/`, including its own Chrome profile, separate from your everyday Chrome.
 
 ## Put it online

@@ -1,5 +1,6 @@
 // The autofill helper: runs on your laptop, fills application forms in Chrome for the jobs you
-// press "Autofill" on in Job Hunt, and never presses Submit.
+// press "Autofill" on in Job Hunt, and never presses Submit. It also writes resumes with Claude
+// Code when you press "Tailor with Claude on my Mac" on a job (helper/tailor.ts).
 //
 //   npm run helper -- connect <site address> <token>   once, with the command from Settings → Laptop helper
 //   npm run helper                                      whenever you want to apply to jobs
@@ -20,6 +21,8 @@ import { fillForm } from "./fill";
 import { pwDriver, waitForForm } from "./pw-driver";
 import { advance, look, type Flow } from "./multipage";
 import { STATE_JS, SUBMITTED_TEXT, SUBMITTED_URL, type PageState } from "./scan";
+import { findClaude, tailor } from "./tailor";
+import type { TailorTask } from "../src/shared/tailor";
 
 /** Ask often while a form is open or something just happened; less when idle. */
 const BUSY_POLL_MS = 3000;
@@ -55,6 +58,8 @@ class Helper {
   private ctx: BrowserContext | null = null;
   private open = new Map<string, Open>();
   private lastBusy = Date.now();
+  /** Resumes Claude Code is writing right now (they run beside the forms, not in their way). */
+  private writing = 0;
 
   constructor(private readonly site: Site) {}
 
@@ -63,11 +68,12 @@ class Helper {
    * while a form is open or something happened in the last 2 minutes, every 8 s otherwise, and
    * returns (ending the program) after STOP_AFTER_MS with nothing to do.
    */
-  async run(first: { task: HelperTask | null; cancel: string[] }) {
+  async run(first: { task: HelperTask | null; cancel: string[]; tailor: TailorTask | null }) {
+    if (first.tailor) this.write(first.tailor);
     if (first.task) await this.handle(first.task);
     for (;;) {
       await this.watch();
-      const busy = this.open.size > 0 || Date.now() - this.lastBusy < BUSY_FOR_MS;
+      const busy = this.open.size > 0 || this.writing > 0 || Date.now() - this.lastBusy < BUSY_FOR_MS;
       if (!busy && Date.now() - this.lastBusy > STOP_AFTER_MS) {
         log(`Nothing to do for ${STOP_AFTER_MS / 60_000} minutes, so I've stopped. Run "npm run helper" again when you need me.`);
         await this.close();
@@ -75,7 +81,8 @@ class Helper {
       }
       await sleep(busy ? BUSY_POLL_MS : IDLE_POLL_MS);
       try {
-        const { task, cancel } = await this.site.next();
+        const { task, cancel, tailor } = await this.site.next();
+        if (tailor) this.write(tailor);
         for (const id of cancel) await this.forget(id, "Cancelled on the site: closed its tab.");
         if (task) await this.handle(task);
       } catch (e) {
@@ -83,6 +90,18 @@ class Helper {
         log("Couldn't reach the site, trying again:", (e as Error).message);
       }
     }
+  }
+
+  /** Write a resume with Claude Code, in the background: forms keep being filled meanwhile. */
+  private write(task: TailorTask) {
+    this.writing++;
+    this.lastBusy = Date.now();
+    tailor(this.site, task, log)
+      .catch((e) => log(`${task.job.company}: resume stopped (${(e as Error).message})`))
+      .finally(() => {
+        this.writing--;
+        this.lastBusy = Date.now();
+      });
   }
 
   /**
@@ -395,6 +414,8 @@ async function main() {
   log(`Connecting to ${config.site}…`);
   const first = await site.hello();
   log(`Ready for ${first.account}. Press Autofill on a job in Job Hunt. (Ctrl+C to stop.)`);
+  const claude = findClaude();
+  log(claude ? `Claude Code found: "Tailor with Claude on my Mac" works.` : `Claude Code isn't installed, so "Tailor with Claude on my Mac" won't work until it is.`);
   const helper = new Helper(site);
   const stop = async () => {
     log("Stopping. Forms still open in Chrome are closed with it.");
