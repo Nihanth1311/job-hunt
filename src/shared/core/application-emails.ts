@@ -9,10 +9,6 @@
 
 /** Phrases recruiters use to say no. Matched against the subject and body, lowercased. */
 const REJECTION_PHRASES: RegExp[] = [
-  /\bunfortunately\b[^.]{0,200}\b(not|no|none|won't|will not|don't|do not|doesn't|does not|isn't|aren't|unable|cannot|can't|no longer|other candidates?|another candidate)\b/,
-  // "We don't have any relevant opportunities that fit your skills" (JFrog), "no suitable openings at the moment".
-  /\b(don't|do not|doesn't|does not) (currently )?have (any )?(relevant|suitable|matching|open|available)? ?(opportunit(y|ies)|positions?|roles?|openings?|vacanc(y|ies))\b[^.]{0,80}\b(fit|match|suit|align)/,
-  /\bno (relevant|suitable|matching) (opportunit(y|ies)|positions?|roles?|openings?|vacanc(y|ies))\b/,
   /\b(will|would) not be (continuing|moving ahead|taking (your|this) (application|candidacy))\b/,
   /\bnot (be )?continuing with your (application|candidacy|profile)\b/,
   /\b(decided|chosen|elected|opted) (not )?to (move|go|proceed|continue|pursue)( forward)? with (other|another|different) (candidates?|applicants?|profiles?)/,
@@ -26,11 +22,30 @@ const REJECTION_PHRASES: RegExp[] = [
   /\bposition has (been|now been) filled\b/,
   /\bpursue (other|another) (candidates?|applicants?)\b/,
   /\bother candidates? whose (experience|qualifications|skills|profiles?)\b/,
+  /\bwe (are|will) unable to offer you\b/,
+];
+
+/**
+ * Phrases that usually mean no but can turn up elsewhere ("unfortunately… we can't reply to every
+ * applicant" in a receipt). Trusted less: see rejectionStrength.
+ */
+const LOOSE_PHRASES: RegExp[] = [
+  /\bunfortunately\b[^.]{0,200}\b(not|no|none|won't|will not|don't|do not|doesn't|does not|isn't|aren't|unable|cannot|can't|no longer|other candidates?|another candidate)\b/,
+  // "We don't have any relevant opportunities that fit your skills" (JFrog), "no suitable openings at the moment".
+  /\b(don't|do not|doesn't|does not) (currently )?have (any )?(relevant|suitable|matching|open|available)? ?(opportunit(y|ies)|positions?|roles?|openings?|vacanc(y|ies))\b[^.]{0,80}\b(fit|match|suit|align)/,
+  /\bno (relevant|suitable|matching) (opportunit(y|ies)|positions?|roles?|openings?|vacanc(y|ies))\b/,
   /\bmore closely (match|matches|aligned?)\b/,
   /\bnot (a|the right) (fit|match) (for|at) (this|the) (time|role|position)\b/,
-  /\bwe (are|will) unable to offer you\b/,
   /\bkeep your (resume|cv|profile|details) on (file|record)\b/,
 ];
+
+/**
+ * "We've received your application and will review it; if you match, we'll be in touch": the
+ * receipt companies send minutes after you apply (Apple's "Thanks for your interest in Apple.").
+ * Its polite words ("thank you for your interest… at this time… future opportunities") are not a no.
+ */
+const RECEIPT_LIKE =
+  /\b(we('ve| have)? (received|got) your (application|resume|cv)|application (has been |was )?(received|submitted|completed?)\b|(we('ll| will)|team will|recruiters? will) (now )?(carefully )?(review|be reviewing)|look forward to reviewing|if (your|you|there)[^.]{0,120}\b(match|fit|suit|align|qualif\w*|selected|shortlisted|move forward)\b[^.]{0,120}\b(contact|reach out|be in touch|get back|hear from))/;
 
 /** Emails that mention those words but aren't a no to you: job alerts, offers, interview invites. */
 const NOT_REJECTION: RegExp[] = [
@@ -57,12 +72,29 @@ const SOFT_SIGNS: RegExp[] = [
 
 const flat = (subject: string, body: string) => `${subject}\n${body}`.toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, " ");
 
-/** How strongly the email reads as a rejection: the number of distinct phrases found (0 = not one). */
+/** How strongly the email reads as a rejection: the number of distinct clear phrases found (0 = not one). */
 export function rejectionScore(subject: string, body: string): number {
   const text = flat(subject, body);
   if (NOT_REJECTION.some((r) => r.test(text))) return 0;
   return REJECTION_PHRASES.filter((r) => r.test(text)).length;
 }
+
+/**
+ * "explicit": a no in so many words ("decided not to move forward", "not been selected"): always
+ * believed. "loose": no-ish words only (JFrog's "unfortunately… we don't have relevant
+ * opportunities", or a soft no): believed unless the email reads like a receipt, and moved on its
+ * own only when it comes more than 2 days after you applied (server/services/gmail.ts).
+ */
+export function rejectionStrength(subject: string, body: string): "explicit" | "loose" | null {
+  const text = flat(subject, body);
+  if (NOT_REJECTION.some((r) => r.test(text))) return null;
+  if (REJECTION_PHRASES.some((r) => r.test(text))) return "explicit";
+  if (LOOSE_PHRASES.some((r) => r.test(text)) || softRejection(subject, body)) return "loose";
+  return null;
+}
+
+/** Does the email read like "we received your application, we'll review it"? */
+export const receiptLike = (subject: string, body: string) => RECEIPT_LIKE.test(flat(subject, body));
 
 /** A no in softer words: a sad word plus at least two of SOFT_SIGNS. */
 export function softRejection(subject: string, body: string): boolean {
@@ -117,27 +149,26 @@ export function classifyEmail(subject: string, body: string, from = ""): EmailKi
   if ((testSite || ASSESSMENT_WORDS.test(text)) && INVITE_TO_DO.test(text)) return "assessment";
 
   const interviewSignals = INTERVIEW_PHRASES.filter((r) => r.test(text)).length + (INTERVIEW_SITES.test(sender) || INTERVIEW_SITES.test(text) ? 1 : 0);
-  // "Unfortunately that slot is no longer free, what time works?" is a reschedule, not a no: the
-  // loose "unfortunately… not" phrase alone loses to an invitation to talk.
-  const score = rejectionScore(subject, body);
-  const onlyLoose = score === 1 && REJECTION_PHRASES[0].test(text);
-  if (score > 0 && !(onlyLoose && interviewSignals > 0)) return "rejected";
+  // An explicit no always counts. "Unfortunately that slot is no longer free, what time works?" is a
+  // reschedule: no-ish words lose to an invitation to talk, and to a receipt (see RECEIPT_LIKE).
+  const strength = rejectionStrength(subject, body);
+  if (strength === "explicit") return "rejected";
+  const receipt = RECEIPT_LIKE.test(text);
 
   if (interviewSignals > 0) {
     // A receipt that only promises to call if you're shortlisted is not an invitation.
     if (ONLY_RECEIVED.test(text) && (CONDITIONAL.test(text) || interviewSignals < 2)) return null;
     return "interview";
   }
-  // Last: a no in softer words. After the invitation check, so "unfortunately that slot is taken,
-  // what time works for you?" stays an interview.
-  if (softRejection(subject, body)) return "rejected";
+  if (strength === "loose" && !receipt) return "rejected";
   return null;
 }
 
-/** "We received your application", with nothing else in it: not worth asking you about. */
+/** "We received your application", with no hint of a no in it: not worth asking you about. */
 export function isReceipt(subject: string, body: string): boolean {
   const text = flat(subject, body);
-  return ONLY_RECEIVED.test(text) && !NEG_TONE.test(text);
+  // Any sad word ("unfortunately…") and it is shown to you instead: never dropped unseen.
+  return (ONLY_RECEIVED.test(text) || RECEIPT_LIKE.test(text)) && !NEG_TONE.test(text) && !rejectionStrength(subject, body);
 }
 
 /**

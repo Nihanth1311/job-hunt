@@ -6,7 +6,7 @@ import { sendPush } from "../notify/push";
 import { addEvent, setApplicationStatus } from "./applications";
 import { getState, setState } from "./settings";
 import { htmlToText } from "@/shared/core/text";
-import { classifyEmail, companyWords, isReceipt, matchApplication, nextStatus, sentByCompany, type EmailKind, type OpenApplication } from "@/shared/core/application-emails";
+import { classifyEmail, companyWords, isReceipt, matchApplication, nextStatus, rejectionStrength, sentByCompany, type EmailKind, type OpenApplication } from "@/shared/core/application-emails";
 import { STATUS_LABEL } from "@/shared/types";
 
 // Gmail: read your inbox for news about your applications and move them along the tracker:
@@ -73,6 +73,8 @@ export interface GmailReview {
   snippet: string;
 }
 const REVIEW_KEEP = 20;
+/** A no in soft words only moves an application on its own when it comes this long after you applied. */
+const SOFT_TRUST_AFTER_MS = 2 * 86_400_000;
 
 export interface GmailStatus {
   email: string;
@@ -249,7 +251,14 @@ async function runCheck(userId: string, status: GmailStatus, refresh: string) {
     seen.add(msg.id);
     const subject = header(msg.payload, "subject");
     const email = { from: header(msg.payload, "from"), subject, body: bodyText(msg.payload).slice(0, 8000), date: new Date(Number(msg.internalDate)) };
-    const kind = classifyEmail(email.subject, email.body, email.from);
+    let kind = classifyEmail(email.subject, email.body, email.from);
+    // A no in soft words within 2 days of applying is more likely the "thanks for applying" receipt
+    // than a real no (Apple, Dec 2026): you decide, the application isn't moved.
+    if (kind === "rejected" && rejectionStrength(email.subject, email.body) !== "explicit") {
+      const one = matchApplication(email, open);
+      const app = one && "id" in one ? open.find((a) => a.id === one.id) : undefined;
+      if (app && email.date.getTime() - app.since.getTime() < SOFT_TRUST_AFTER_MS) kind = null;
+    }
     if (!kind) {
       // Not clearly a no, a test or an invite, but sent by a company you applied to: never dropped
       // silently. It goes on the "Check these" list (Settings → Gmail) with buttons, and you're told.
@@ -294,7 +303,7 @@ async function runCheck(userId: string, status: GmailStatus, refresh: string) {
   await setState(userId, "gmailSeen", [...seen].slice(-SEEN_KEEP));
   if (asked.length) {
     await sendPush(userId, {
-      title: asked.length > 1 ? `${asked.length} emails to check` : `Email from ${asked[0].company}: rejected?`,
+      title: asked.length > 1 ? `${asked.length} emails to check` : `Email from ${asked[0].company}: check it`,
       body: `Job Hunt couldn't tell what ${asked.length > 1 ? "these say" : `“${asked[0].subject}” says`}. One tap in Settings → Gmail moves the application.`,
       url: "/settings#gmail",
     }).catch(() => 0);
