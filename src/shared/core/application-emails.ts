@@ -9,7 +9,12 @@
 
 /** Phrases recruiters use to say no. Matched against the subject and body, lowercased. */
 const REJECTION_PHRASES: RegExp[] = [
-  /\bunfortunately\b[^.]{0,200}\b(not|won't|will not|unable|cannot|can't|no longer|other candidates?|another candidate)\b/,
+  /\bunfortunately\b[^.]{0,200}\b(not|no|none|won't|will not|don't|do not|doesn't|does not|isn't|aren't|unable|cannot|can't|no longer|other candidates?|another candidate)\b/,
+  // "We don't have any relevant opportunities that fit your skills" (JFrog), "no suitable openings at the moment".
+  /\b(don't|do not|doesn't|does not) (currently )?have (any )?(relevant|suitable|matching|open|available)? ?(opportunit(y|ies)|positions?|roles?|openings?|vacanc(y|ies))\b[^.]{0,80}\b(fit|match|suit|align)/,
+  /\bno (relevant|suitable|matching) (opportunit(y|ies)|positions?|roles?|openings?|vacanc(y|ies))\b/,
+  /\b(will|would) not be (continuing|moving ahead|taking (your|this) (application|candidacy))\b/,
+  /\bnot (be )?continuing with your (application|candidacy|profile)\b/,
   /\b(decided|chosen|elected|opted) (not )?to (move|go|proceed|continue|pursue)( forward)? with (other|another|different) (candidates?|applicants?|profiles?)/,
   /\b(decided|chosen|elected|opted) not to (move|go|proceed|continue|progress|advance)\b/,
   /\b(will|would|are|have) not (be )?(moving|move|proceed|proceeding|progressing|progress|advancing|taking) (forward|ahead|further)?/,
@@ -31,6 +36,23 @@ const REJECTION_PHRASES: RegExp[] = [
 const NOT_REJECTION: RegExp[] = [
   /\b(congratulations|pleased to (offer|inform you that you)|offer letter|we('d| would) like to (invite|schedule|move forward with you))\b/,
   /\b(job alert|jobs? (you may|you might) (like|be interested)|recommended jobs|new jobs? for you|unsubscribe from (these|this) (job )?alerts?)\b/,
+  // A receipt's fine print: "unfortunately, due to the volume we can't reply to every applicant".
+  /\b(due to (the )?(high|large|huge) (volume|number)|(respond|reply) to (every|each|all) (applicant|candidate|application)|only (shortlisted|selected|successful) (candidates|applicants) will be contacted)/,
+];
+
+/**
+ * Softer signs of a no, for rejections worded in a way none of the phrases above catch
+ * ("Unfortunately, at this moment we don't have any relevant opportunities… best of luck").
+ * Counted only when the email also has a sad word (NEG_TONE) and isn't an invitation to talk.
+ */
+const NEG_TONE = /\b(unfortunately|regret(fully)?|sorry|sadly|disappointing)\b/;
+const SOFT_SIGNS: RegExp[] = [
+  /\b((after|following|upon) (careful|thorough|much|due) (consideration|review|evaluation|deliberation)|carefully (considered|reviewed|evaluated|assessed))\b/,
+  /\b(best of luck|good luck|wish(ing)? you (the very best|the best|all the best|success|luck|well)|success in your (job )?(search|career|future)|future (endeavou?rs|career|search))\b/,
+  /\b(at (this|the) (time|moment|stage|point)|at present|for now|currently)\b/,
+  /\b(future (opportunit(y|ies)|openings?|roles?|positions?|vacanc(y|ies))|keep (you|your (resume|cv|profile|details)) (in mind|on (file|record))|in (our|the) (talent )?(pool|database))\b/,
+  /\b(thank(s| you) (so much )?for (your|the) (interest|time|patience|application)|thank(s| you) for (applying|considering)|appreciate (your|the) (interest|time|effort))\b/,
+  /\b(not (a |the right )?(fit|match)|(doesn't|don't|does not|do not) (fit|match|align)|other (candidates|applicants|profiles)|different direction|no longer (considering|available|open|hiring)|(role|position|opening) (is|has been) (closed|filled|cancelled|on hold)|relevant opportunit(y|ies))\b/,
 ];
 
 const flat = (subject: string, body: string) => `${subject}\n${body}`.toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, " ");
@@ -40,6 +62,13 @@ export function rejectionScore(subject: string, body: string): number {
   const text = flat(subject, body);
   if (NOT_REJECTION.some((r) => r.test(text))) return 0;
   return REJECTION_PHRASES.filter((r) => r.test(text)).length;
+}
+
+/** A no in softer words: a sad word plus at least two of SOFT_SIGNS. */
+export function softRejection(subject: string, body: string): boolean {
+  const text = flat(subject, body);
+  if (NOT_REJECTION.some((r) => r.test(text)) || !NEG_TONE.test(text)) return false;
+  return SOFT_SIGNS.filter((r) => r.test(text)).length >= 2;
 }
 
 /** Never an update about your application: feedback surveys, newsletters, job alerts. */
@@ -87,15 +116,36 @@ export function classifyEmail(subject: string, body: string, from = ""): EmailKi
   const testSite = TEST_SITES.test(sender) || TEST_SITES.test(text);
   if ((testSite || ASSESSMENT_WORDS.test(text)) && INVITE_TO_DO.test(text)) return "assessment";
 
-  if (rejectionScore(subject, body) > 0) return "rejected";
-
   const interviewSignals = INTERVIEW_PHRASES.filter((r) => r.test(text)).length + (INTERVIEW_SITES.test(sender) || INTERVIEW_SITES.test(text) ? 1 : 0);
+  // "Unfortunately that slot is no longer free, what time works?" is a reschedule, not a no: the
+  // loose "unfortunately… not" phrase alone loses to an invitation to talk.
+  const score = rejectionScore(subject, body);
+  const onlyLoose = score === 1 && REJECTION_PHRASES[0].test(text);
+  if (score > 0 && !(onlyLoose && interviewSignals > 0)) return "rejected";
+
   if (interviewSignals > 0) {
     // A receipt that only promises to call if you're shortlisted is not an invitation.
     if (ONLY_RECEIVED.test(text) && (CONDITIONAL.test(text) || interviewSignals < 2)) return null;
     return "interview";
   }
+  // Last: a no in softer words. After the invitation check, so "unfortunately that slot is taken,
+  // what time works for you?" stays an interview.
+  if (softRejection(subject, body)) return "rejected";
   return null;
+}
+
+/** "We received your application", with nothing else in it: not worth asking you about. */
+export function isReceipt(subject: string, body: string): boolean {
+  const text = flat(subject, body);
+  return ONLY_RECEIVED.test(text) && !NEG_TONE.test(text);
+}
+
+/**
+ * Was the email sent by the company itself (its name or domain in the From line), not a job
+ * board mentioning it? Such an email that classifyEmail can't read is shown to you to decide.
+ */
+export function sentByCompany(company: string, from: string): boolean {
+  return mentionsCompany(company, { from, subject: "", body: "" });
 }
 
 /** Where an application stands, for "forward only": an email never moves one back. */

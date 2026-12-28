@@ -113,6 +113,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
           error={gmail?.error ?? null}
           recent={(gmail?.recent ?? []).map((r) => ({ ...r, when: formatDate(r.at) }))}
           unsure={(gmail?.unsure ?? []).map((u) => ({ ...u, when: formatDate(u.at) }))}
+          review={(gmail?.review ?? []).map((r) => ({ ...r, when: formatDate(r.at) }))}
           result={typeof gmailResult === "string" ? gmailResult : null}
         />
       </div>

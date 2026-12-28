@@ -6,7 +6,7 @@ import { sendPush } from "../notify/push";
 import { addEvent, setApplicationStatus } from "./applications";
 import { getState, setState } from "./settings";
 import { htmlToText } from "@/shared/core/text";
-import { classifyEmail, matchApplication, nextStatus, type EmailKind, type OpenApplication } from "@/shared/core/application-emails";
+import { classifyEmail, companyWords, isReceipt, matchApplication, nextStatus, sentByCompany, type EmailKind, type OpenApplication } from "@/shared/core/application-emails";
 import { STATUS_LABEL } from "@/shared/types";
 
 // Gmail: read your inbox for news about your applications and move them along the tracker:
@@ -28,7 +28,7 @@ const FIRST_LOOKBACK_DAYS = 30;
 /** Each later check overlaps the last by this much (mail can arrive with an older date). */
 const OVERLAP_MS = 2 * 86_400_000;
 /** Most emails read in one check. */
-const MAX_MESSAGES = 60;
+const MAX_MESSAGES = 100;
 /** Message ids already read, so an overlapping check doesn't read them twice. */
 const SEEN_KEEP = 800;
 
@@ -44,7 +44,7 @@ const SEARCH_WORDS = [
   // a no
   "unfortunately", '"regret to inform"', '"move forward"', '"moving forward"', '"other candidates"', '"not been selected"',
   '"not selected"', "unsuccessful", '"not to proceed"', '"not proceed"', '"position has been filled"', '"pursue other"',
-  '"more closely"', '"not be progressing"', '"not progress"',
+  '"more closely"', '"not be progressing"', '"not progress"', '"not be continuing"', '"relevant opportunities"',
 ];
 
 export interface GmailRejection {
@@ -57,8 +57,22 @@ export interface GmailRejection {
   subject: string;
 }
 
-/** Bumped when the kinds of email read change, so the next check looks back the full 30 days again. */
-const READER_VERSION = 2;
+/** Bumped when the kinds of email read change, so the next check reads the last 30 days again. */
+const READER_VERSION = 4;
+
+/** An email from a company you applied to that the reader couldn't make sense of: you decide. */
+export interface GmailReview {
+  messageId: string;
+  at: string;
+  applicationId: string;
+  company: string;
+  title: string;
+  subject: string;
+  from: string;
+  /** The first lines of the email, so you can decide without opening Gmail. */
+  snippet: string;
+}
+const REVIEW_KEEP = 20;
 
 export interface GmailStatus {
   email: string;
@@ -70,6 +84,8 @@ export interface GmailStatus {
   error?: string;
   /** Emails about more than one open application at a company: left for you. */
   unsure?: { at: string; subject: string; company: string }[];
+  /** Emails from a company you applied to that weren't clearly a no, a test or an invite. */
+  review?: GmailReview[];
   recent: GmailRejection[];
 }
 
@@ -185,7 +201,7 @@ export async function checkGmail(userId: string): Promise<GmailCheckResult | nul
   try {
     const result = await runCheck(userId, status, refresh);
     const recent = [...result.rejected, ...status.recent].slice(0, 20);
-    await setState(userId, "gmail", { ...status, recent, unsure: result.unsure, lastCheckAt: startedAt.toISOString(), version: READER_VERSION, error: undefined });
+    await setState(userId, "gmail", { ...status, recent, unsure: result.unsure, review: result.review, lastCheckAt: startedAt.toISOString(), version: READER_VERSION, error: undefined });
     return { read: result.read, rejected: result.rejected };
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
@@ -208,18 +224,21 @@ async function runCheck(userId: string, status: GmailStatus, refresh: string) {
       .from(schema.applications)
       .where(and(eq(schema.applications.userId, userId), inArray(schema.applications.status, [...OPEN_STATUSES])))
   ).map((a) => ({ id: a.id, status: a.status, company: a.company, title: a.title, since: a.appliedAt ?? a.createdAt }));
-  if (!open.length) return { read: 0, rejected: [], unsure: status.unsure ?? [] };
+  if (!open.length) return { read: 0, rejected: [], unsure: status.unsure ?? [], review: status.review ?? [] };
 
   const from = status.lastCheckAt && status.version === READER_VERSION
     ? new Date(new Date(status.lastCheckAt).getTime() - OVERLAP_MS)
     : new Date(Date.now() - FIRST_LOOKBACK_DAYS * 86_400_000);
-  const q = `after:${Math.floor(from.getTime() / 1000)} -in:sent -in:chats -in:drafts {${SEARCH_WORDS.join(" ")}}`;
+  const q = `after:${Math.floor(from.getTime() / 1000)} -in:sent -in:chats -in:drafts {${[...SEARCH_WORDS, ...fromCompanies(open)].join(" ")}}`;
   const list = await gmail<{ messages?: { id: string }[] }>(token, `/messages?maxResults=${MAX_MESSAGES}&q=${encodeURIComponent(q)}`);
 
-  const seen = new Set((await getState<string[]>(userId, "gmailSeen")) ?? []);
+  // A newer reader reads every email again: one it skipped before may now count.
+  const seen = new Set(status.version === READER_VERSION ? ((await getState<string[]>(userId, "gmailSeen")) ?? []) : []);
   const fresh = (list.messages ?? []).filter((m) => !seen.has(m.id));
   const rejected: GmailRejection[] = [];
   const unsure = [...(status.unsure ?? [])];
+  const review = [...(status.review ?? [])];
+  const asked: GmailReview[] = [];
 
   // Oldest first, so the timeline reads in order.
   const messages: Message[] = [];
@@ -231,7 +250,27 @@ async function runCheck(userId: string, status: GmailStatus, refresh: string) {
     const subject = header(msg.payload, "subject");
     const email = { from: header(msg.payload, "from"), subject, body: bodyText(msg.payload).slice(0, 8000), date: new Date(Number(msg.internalDate)) };
     const kind = classifyEmail(email.subject, email.body, email.from);
-    if (!kind) continue;
+    if (!kind) {
+      // Not clearly a no, a test or an invite, but sent by a company you applied to: never dropped
+      // silently. It goes on the "Check these" list (Settings → Gmail) with buttons, and you're told.
+      const one = matchApplication(email, open);
+      const app = one && "id" in one ? open.find((a) => a.id === one.id) : undefined;
+      if (app && sentByCompany(app.company, email.from) && !isReceipt(email.subject, email.body) && !review.some((r) => r.messageId === msg.id)) {
+        const item: GmailReview = {
+          messageId: msg.id,
+          at: email.date.toISOString(),
+          applicationId: app.id,
+          company: app.company,
+          title: app.title,
+          subject: subject.slice(0, 200),
+          from: email.from.slice(0, 120),
+          snippet: email.body.replace(/\s+/g, " ").trim().slice(0, 400),
+        };
+        review.unshift(item);
+        asked.push(item);
+      }
+      continue;
+    }
     // Matched against every open application, even ones this email can't move: a reminder about a
     // test you're already at Assessment for must find that application, not another one there.
     const match = matchApplication(email, open);
@@ -253,6 +292,13 @@ async function runCheck(userId: string, status: GmailStatus, refresh: string) {
   }
 
   await setState(userId, "gmailSeen", [...seen].slice(-SEEN_KEEP));
+  if (asked.length) {
+    await sendPush(userId, {
+      title: asked.length > 1 ? `${asked.length} emails to check` : `Email from ${asked[0].company}: rejected?`,
+      body: `Job Hunt couldn't tell what ${asked.length > 1 ? "these say" : `“${asked[0].subject}” says`}. One tap in Settings → Gmail moves the application.`,
+      url: "/settings#gmail",
+    }).catch(() => 0);
+  }
   if (rejected.length) {
     const lines = rejected.map((r) => `${r.company} → ${STATUS_LABEL[r.to ?? "rejected"]}`).join(", ");
     const one = rejected[0];
@@ -269,5 +315,39 @@ async function runCheck(userId: string, status: GmailStatus, refresh: string) {
       url: rejected.length === 1 ? `/tracker/${one.applicationId}` : "/tracker",
     }).catch(() => 0);
   }
-  return { read: messages.length, rejected, unsure: unsure.slice(0, 10) };
+  // An application that has moved on since (you changed it, or a later email did) needs no answer.
+  const stillOpen = new Set(open.map((a) => a.id));
+  return { read: messages.length, rejected, unsure: unsure.slice(0, 10), review: review.filter((r) => stillOpen.has(r.applicationId)).slice(0, REVIEW_KEEP) };
+}
+
+/**
+ * Gmail search terms for "sent by one of the companies you applied to", so their emails are read
+ * whatever words they use: from:jfrog matches no-reply@jfrog.com and "JFrog Careers".
+ */
+function fromCompanies(open: OpenApplication[]): string[] {
+  const terms = new Set<string>();
+  for (const a of open) {
+    const words = companyWords(a.company).filter((w) => /^[a-z0-9]+$/.test(w));
+    if (!words.length || words.join("").length < 3) continue;
+    terms.add(`from:${words.join("")}`);
+    if (words.length > 1) terms.add(`from:"${words.join(" ")}"`);
+    if (terms.size >= 120) break;
+  }
+  return [...terms];
+}
+
+/** Your answer for an email on the "Check these" list: move the application, or leave it. */
+export async function answerGmailReview(userId: string, messageId: string, to: EmailKind | "ignore"): Promise<string> {
+  const status = await getGmailStatus(userId);
+  const item = status?.review?.find((r) => r.messageId === messageId);
+  if (!status || !item) return "Already handled.";
+  const review = status.review!.filter((r) => r.messageId !== messageId);
+  let recent = status.recent;
+  if (to !== "ignore") {
+    await setApplicationStatus(userId, item.applicationId, to);
+    await addEvent(item.applicationId, "note", `Email (${item.at.slice(0, 10)}): “${item.subject}” from ${item.from}. You marked it ${STATUS_LABEL[to]}.`);
+    recent = [{ at: item.at, to, applicationId: item.applicationId, company: item.company, title: item.title, subject: item.subject }, ...recent].slice(0, 20);
+  }
+  await setState(userId, "gmail", { ...status, review, recent });
+  return to === "ignore" ? `Left ${item.company} as it is.` : `${item.company} → ${STATUS_LABEL[to]}.`;
 }

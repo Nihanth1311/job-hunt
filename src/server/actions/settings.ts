@@ -12,7 +12,7 @@ import { fillFromPool, sendMorningDigest } from "../fetching/fetcher";
 import { COMPANY_BY_ID } from "../fetching/sources/companies/registry";
 import { rescoreAll } from "../services/jobs";
 import { sendTelegram } from "../notify/telegram";
-import { checkGmail, disconnectGmail } from "../services/gmail";
+import { answerGmailReview, checkGmail, disconnectGmail } from "../services/gmail";
 import { getPreferences, getSecrets, savePreferences, saveProfile, SECRET_NAMES, setSecret, setTelegramEnabled, telegramEnabled, type SecretName } from "../services/settings";
 import { STATUS_LABEL, type Preferences, type Profile } from "@/shared/types";
 
@@ -143,6 +143,15 @@ export async function checkGmailNow(): Promise<string> {
     refreshAll();
     return e instanceof Error ? e.message : String(e);
   }
+}
+
+/** An email on the "Check these" list: Rejected / Assessment / Interview, or leave the application as it is. */
+export async function answerGmailReviewAction(messageId: string, to: "rejected" | "assessment" | "interview" | "ignore"): Promise<string> {
+  const { id: uid } = await requireUser();
+  if (!["rejected", "assessment", "interview", "ignore"].includes(to)) return "Unknown answer.";
+  const msg = await answerGmailReview(uid, String(messageId), to);
+  refreshAll();
+  return msg;
 }
 
 export async function disconnectGmailAction(): Promise<void> {
