@@ -134,7 +134,7 @@ export function GmailCard({
       {review.length > 0 && (
         <div className="mt-5 rounded-lg border border-accent/30 bg-accent/5 p-4">
           <p className="mb-1 text-sm font-medium">Check these: emails from companies you applied to</p>
-          <p className="mb-3 text-xs text-muted">Job Hunt couldn&apos;t tell what they say. Pick one and the application moves.</p>
+          <p className="mb-3 text-xs text-muted">Job Hunt couldn&apos;t tell what they say, so nothing was moved and you weren&apos;t notified. Pick one and the application moves.</p>
           <ul className="space-y-3">
             {review.map((r) => (
               <li key={r.messageId} className="text-sm">

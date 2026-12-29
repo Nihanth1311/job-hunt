@@ -171,6 +171,23 @@ export function isReceipt(subject: string, body: string): boolean {
   return (ONLY_RECEIVED.test(text) || RECEIPT_LIKE.test(text)) && !NEG_TONE.test(text) && !rejectionStrength(subject, body);
 }
 
+/** Marketing and news mail: product launches, offers, newsletters, event invites. */
+const PROMO = /\b(unsubscribe|view (this email )?in (your )?browser|newsletter|shop (now|the)|buy now|order now|pre-?order|limited time|% off|sale ends|special offer|apple (tv|music|arcade|one|card|pay|store)|update your preferences|manage (your )?(email )?(preferences|subscriptions?)|you('re| are) receiving this (email )?because)\b/;
+/** Words an email about one of your applications nearly always has. */
+const APPLICATION_WORDS = /\b(your (job )?(application|candidacy|interview|resume|cv|profile)|you applied|applying (for|to)|applied (for|to)|position|role|recruit(er|ing|ment)|hiring (team|manager|process)|candidate|interview|assessment|opening|vacanc(y|ies))\b/;
+
+/**
+ * Is this email about an application at all, not the company's newsletter or a sale? Needs an
+ * application word; mail that looks like marketing (or comes with an unsubscribe header) needs
+ * one that names your application.
+ */
+export function aboutApplication(subject: string, body: string, listUnsubscribe = ""): boolean {
+  const text = flat(subject, body);
+  if (!APPLICATION_WORDS.test(text)) return false;
+  if (listUnsubscribe || PROMO.test(text)) return /\b(your (job )?(application|candidacy|interview)|you applied|applied (for|to))\b/.test(text);
+  return true;
+}
+
 /**
  * Was the email sent by the company itself (its name or domain in the From line), not a job
  * board mentioning it? Such an email that classifyEmail can't read is shown to you to decide.

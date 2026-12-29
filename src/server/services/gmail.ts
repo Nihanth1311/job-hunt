@@ -6,7 +6,7 @@ import { sendPush } from "../notify/push";
 import { addEvent, setApplicationStatus } from "./applications";
 import { getState, setState } from "./settings";
 import { htmlToText } from "@/shared/core/text";
-import { classifyEmail, companyWords, isReceipt, matchApplication, nextStatus, rejectionStrength, sentByCompany, type EmailKind, type OpenApplication } from "@/shared/core/application-emails";
+import { aboutApplication, classifyEmail, companyWords, isReceipt, matchApplication, nextStatus, rejectionStrength, sentByCompany, type EmailKind, type OpenApplication } from "@/shared/core/application-emails";
 import { STATUS_LABEL } from "@/shared/types";
 
 // Gmail: read your inbox for news about your applications and move them along the tracker:
@@ -239,8 +239,9 @@ async function runCheck(userId: string, status: GmailStatus, refresh: string) {
   const fresh = (list.messages ?? []).filter((m) => !seen.has(m.id));
   const rejected: GmailRejection[] = [];
   const unsure = [...(status.unsure ?? [])];
-  const review = [...(status.review ?? [])];
-  const asked: GmailReview[] = [];
+  // Older entries that turn out to be newsletters (from before aboutApplication) are dropped too.
+  const review = (status.review ?? []).filter((r) => aboutApplication(r.subject, r.snippet));
+
 
   // Oldest first, so the timeline reads in order.
   const messages: Message[] = [];
@@ -260,11 +261,18 @@ async function runCheck(userId: string, status: GmailStatus, refresh: string) {
       if (app && email.date.getTime() - app.since.getTime() < SOFT_TRUST_AFTER_MS) kind = null;
     }
     if (!kind) {
-      // Not clearly a no, a test or an invite, but sent by a company you applied to: never dropped
-      // silently. It goes on the "Check these" list (Settings → Gmail) with buttons, and you're told.
+      // Not clearly a no, a test or an invite, but sent by a company you applied to and about an
+      // application (not their newsletter): it goes on the "Check these" list in Settings → Gmail,
+      // with buttons. No notification: you're only notified when an application actually moves.
       const one = matchApplication(email, open);
       const app = one && "id" in one ? open.find((a) => a.id === one.id) : undefined;
-      if (app && sentByCompany(app.company, email.from) && !isReceipt(email.subject, email.body) && !review.some((r) => r.messageId === msg.id)) {
+      if (
+        app &&
+        sentByCompany(app.company, email.from) &&
+        aboutApplication(email.subject, email.body, header(msg.payload, "list-unsubscribe")) &&
+        !isReceipt(email.subject, email.body) &&
+        !review.some((r) => r.messageId === msg.id)
+      ) {
         const item: GmailReview = {
           messageId: msg.id,
           at: email.date.toISOString(),
@@ -276,7 +284,6 @@ async function runCheck(userId: string, status: GmailStatus, refresh: string) {
           snippet: email.body.replace(/\s+/g, " ").trim().slice(0, 400),
         };
         review.unshift(item);
-        asked.push(item);
       }
       continue;
     }
@@ -301,13 +308,6 @@ async function runCheck(userId: string, status: GmailStatus, refresh: string) {
   }
 
   await setState(userId, "gmailSeen", [...seen].slice(-SEEN_KEEP));
-  if (asked.length) {
-    await sendPush(userId, {
-      title: asked.length > 1 ? `${asked.length} emails to check` : `Email from ${asked[0].company}: check it`,
-      body: `Job Hunt couldn't tell what ${asked.length > 1 ? "these say" : `“${asked[0].subject}” says`}. One tap in Settings → Gmail moves the application.`,
-      url: "/settings#gmail",
-    }).catch(() => 0);
-  }
   if (rejected.length) {
     const lines = rejected.map((r) => `${r.company} → ${STATUS_LABEL[r.to ?? "rejected"]}`).join(", ");
     const one = rejected[0];

@@ -3,7 +3,7 @@
 // REJECTIONS, so it can never slip through again.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { classifyEmail, isReceipt, matchApplication, rejectionStrength, sentByCompany } from "./application-emails";
+import { aboutApplication, classifyEmail, isReceipt, matchApplication, rejectionStrength, sentByCompany } from "./application-emails";
 
 const REJECTIONS: [string, string][] = [
   // JFrog, Dec 2026: missed by the first reader ("don't" after "unfortunately").
@@ -81,4 +81,12 @@ test("receipts are not asked about", () => {
 test("explicit vs loose: a soft no right after applying is left for you (server/services/gmail.ts)", () => {
   assert.equal(rejectionStrength("Update", "We have decided not to move forward with your application."), "explicit");
   assert.equal(rejectionStrength(REJECTIONS[0][0], REJECTIONS[0][1]), "loose");
+});
+
+test("newsletters and promos never reach the Check these list", () => {
+  assert.equal(aboutApplication("Introducing iPhone 18", "Shop the new iPhone 18. Buy now. Apple Music free for 3 months. Unsubscribe."), false);
+  assert.equal(aboutApplication("Apple Store event", "Join us this Saturday.", "<mailto:unsubscribe@apple.com>"), false);
+  assert.equal(aboutApplication("Your news this week", "Top stories from Apple Newsroom."), false);
+  assert.equal(aboutApplication("Thank you from JFrog!", REJECTIONS[0][1]), true);
+  assert.equal(aboutApplication("Your application to Apple", "An update on the role you applied for. Unsubscribe", "<mailto:x@apple.com>"), true);
 });
