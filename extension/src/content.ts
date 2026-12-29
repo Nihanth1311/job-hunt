@@ -233,6 +233,14 @@ async function step(): Promise<boolean> {
   const task = run.task;
   // A frame inside a job board (LinkedIn's own frames): hands off, as on the board itself.
   if (inFrame && [...(location.ancestorOrigins ?? [])].some((o) => isJobBoard(o))) return false;
+  // A job board's or Google's frame inside another page (reCAPTCHA, a sign-in button): not the page
+  // you're on, so it says nothing (its "press Apply there" would replace the form's own message).
+  if (inFrame && isJobBoard(location.href)) return false;
+  // Google counts as a job board (its job search), but its sign-in page is only a sign-in.
+  if (location.hostname === "accounts.google.com") {
+    await say("waiting", "Sign in with Google on this page. Autofill never does this for you; it carries on once you're back on the form.");
+    return false;
+  }
   // A job board (LinkedIn, Naukri, Shine…): their terms forbid automating them, so nothing here is
   // pressed or filled, not even a cookie banner (nor LinkedIn's Easy Apply). You press Apply; the
   // company's site it opens is filled as usual.

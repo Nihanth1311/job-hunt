@@ -44,7 +44,7 @@ export interface FillOptions {
   resumeHere?: boolean;
 }
 
-const RESUME = /resume|\bcv\b|curriculum/i;
+const RESUME = /r[eé]sum[eé]|\bcv\b|curriculum/i;
 const COVER = /cover ?letter/i;
 /** Upload boxes for something other than the resume. */
 const NOT_RESUME = /cover ?letter|transcript|marksheet|photo|picture|headshot|passport|aadhaar|\bpan\b|identity|id proof|certificate|portfolio|writing sample|work sample|payslip|offer letter|relieving/i;
@@ -100,8 +100,11 @@ export async function fillForm(d: Driver, task: HelperTask, opts: FillOptions = 
   // One upload box that isn't named for something else ("Upload file", "Attachments", Workday's
   // "Autofill with Resume"): that's where the resume goes.
   if (!resumeField && files.length === 1 && !NOT_RESUME.test(`${files[0].label} ${files[0].context}`) && (opts.multipage || !AUTOFILL_BOX.test(files[0].context ?? ""))) resumeField = files[0];
+  // A page that asks for the resume and nothing else still needs it, though an earlier page took it
+  // and this box isn't marked required: Rezifi drops the file given before sign-in and asks again.
+  const onlyResume = !!resumeField && fields.length === 1 && RESUME.test(`${resumeField.label} ${resumeField.context}`);
   const wantResume =
-    resumeField && !resumeField.hasFile && !opts.resumeHere && !opts.handled?.has(resumeField.id) && !(opts.resumeDone && !resumeField.required);
+    resumeField && !resumeField.hasFile && !opts.resumeHere && !opts.handled?.has(resumeField.id) && !(opts.resumeDone && !resumeField.required && !onlyResume);
   let uploaded = false;
   if (!wantResume) {
     if (!resumeField && !opts.multipage) notes.push("No resume upload on this form.");
