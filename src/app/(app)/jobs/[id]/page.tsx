@@ -22,6 +22,7 @@ import { allResumes, getBaseResumes, jobPageData } from "@/server/services/queri
 import { requireUser } from "@/server/auth";
 import { getPreferences, getProfile, getSecrets, getState } from "@/server/services/settings";
 import { extensionOnline, latestRun, macHelperOnline, resolveApplyTarget } from "@/server/services/autofill";
+import { TAILOR_ACTIVE } from "@/shared/tailor";
 import { latestTailor } from "@/server/services/tailor";
 import { STATUS_LABEL, TRACK_LABEL, TRACK_TITLE, type AppStatus, type Preferences, type Track } from "@/shared/types";
 
@@ -225,6 +226,7 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
               suggested={madeForJob ?? lastRun?.resumeId ?? autofillResumes[0]?.id ?? null}
               initialRun={lastRun}
               initialOnline={extensionOnline(uid)}
+              tailoring={!!macRun?.thenApply && TAILOR_ACTIVE.includes(macRun.status)}
             />
           </div>
 

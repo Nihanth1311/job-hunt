@@ -17,7 +17,7 @@ import {
   removeHelperDevice,
   runIfChanged,
 } from "../services/autofill";
-import { applyToJob } from "../services/fill-page";
+import { applyToJob, type ApplyResult } from "../services/fill-page";
 import { getAnswerBank, saveAnswerBank } from "../services/settings";
 import { ANSWER_FIELDS, type AnswerFields, type AutofillRunView } from "@/shared/autofill";
 
@@ -54,10 +54,10 @@ export async function disconnectLaptop(id: string): Promise<void> {
 
 // ---------- One job's autofill ----------
 
-/** The Apply button: autofill with the resume picked for you. You still press Submit yourself. */
-export async function applyJob(jobId: string): Promise<{ run: AutofillRunView } | { error: string }> {
+/** The Apply button: tailor a resume on your Mac, then autofill with it. You still press Submit yourself. */
+export async function applyJob(jobId: string, usual = false): Promise<ApplyResult> {
   const { id: uid } = await requireUser();
-  const out = await applyToJob(uid, jobId);
+  const out = await applyToJob(uid, jobId, usual === true);
   revalidatePath(`/jobs/${jobId}`);
   return out;
 }

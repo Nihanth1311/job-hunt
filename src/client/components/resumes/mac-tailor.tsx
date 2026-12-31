@@ -64,7 +64,7 @@ export function MacTailor({
   const stop = () => run && start(async () => (await cancelMacTailor(jobId, run.id), setRun({ ...run, status: "cancelled", message: "Cancelled." })));
 
   return (
-    <div className="@container mb-5 rounded-xl border border-accent/25 bg-accent-soft/40 p-4">
+    <div id="mac-tailor" className="@container mb-5 scroll-mt-6 rounded-xl border border-accent/25 bg-accent-soft/40 p-4">
       <div className="flex flex-col gap-3 @xl:flex-row @xl:items-start @xl:justify-between">
         <div className="max-w-xl">
           <p className="flex items-center gap-2 font-medium">
@@ -106,6 +106,9 @@ export function MacTailor({
                 </span>
               ))}
             </p>
+          )}
+          {active && run.thenApply && (
+            <p className="mt-2 text-xs text-muted">When it&apos;s done, the application form opens and fills in Chrome by itself. Keep Job Hunt open in a tab.</p>
           )}
           {run.status === "done" && run.resumeId && (
             <p className="mt-2 text-xs text-muted">

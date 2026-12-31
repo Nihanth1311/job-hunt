@@ -198,7 +198,7 @@ export function TailorResume({
 
         {/* Step 2 */}
         <Step n={2} title="Let Claude tailor it" done={claude.state === "copied"}>
-          <MacTailor jobId={jobId} track={track} canStart={canStart} initial={macTailor.run} online={macTailor.online} />
+          <MacTailor key={macTailor.run?.id ?? "none"} jobId={jobId} track={track} canStart={canStart} initial={macTailor.run} online={macTailor.online} />
           <div className="mb-4 rounded-lg bg-surface-2 px-4 py-3 text-sm">
             <p className="mb-2 font-medium">What Claude does, in one reply</p>
             <ol className="list-decimal space-y-1 pl-5 text-muted">

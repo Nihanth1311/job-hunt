@@ -31,6 +31,8 @@ export interface TailorRunView {
   /** The resume saved for the job when it finished. */
   resumeId: string | null;
   bestScore: number | null;
+  /** Started by Apply: autofill starts by itself with this resume once it's written. */
+  thenApply: boolean;
   updatedAt: string;
 }
 

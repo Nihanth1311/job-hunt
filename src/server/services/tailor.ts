@@ -4,8 +4,10 @@ import { analyzeJob } from "@/shared/core/analyze";
 import { extractLatex, isLatex } from "@/shared/core/latex";
 import { buildJobPrompt } from "@/shared/core/prompts";
 import { scoreResume } from "@/shared/core/resume-score";
+import { ACTIVE_RUN } from "@/shared/autofill";
 import { betterTry, feedbackFor, FULL_PAGE_RULE, MAX_TRIES, meetsTarget, overflowProblem, UNDERFILL_PROBLEM, withPadding, SKILLS_TARGET, TAILOR_ACTIVE, type TailorReply, type TailorRunView, type TailorStatus, type TailorTask, type TailorTry } from "@/shared/tailor";
 import { TRACK_LABEL, type Track } from "@/shared/types";
+import { latestRun, queueRun } from "./autofill";
 import { getBaseResumes, getJob } from "./queries";
 import { compileLatex, pdfPages } from "./resume-files";
 import { insertResumeVersion, asTrack } from "./resumes";
@@ -14,7 +16,8 @@ import { getPreferences, getProfile, getState, setState } from "./settings";
 // "Tailor with Claude on my Mac" (shared/tailor.ts says what it is). The site keeps each run in the
 // person's state (state:tailorRuns, the latest few), hands the prompt to the laptop helper, scores
 // every try the helper sends back, and answers "done" or "fix these points". The best try is saved
-// to the job as a resume when the run ends, whatever its score.
+// to the job as a resume when the run ends, whatever its score. A run started by Apply then starts
+// autofill with that resume.
 
 interface Run {
   id: string;
@@ -27,6 +30,8 @@ interface Run {
   /** The best try so far, kept until the run ends and it's saved. */
   best?: { score: number | null; skills?: number; onePage?: boolean; fullPage?: boolean; latex: string };
   resumeId?: string;
+  /** Started by Apply: fill the form with this resume when it's done. */
+  thenApply?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -64,6 +69,7 @@ function view(r: Run): TailorRunView {
     tries: r.tries,
     resumeId: r.resumeId ?? null,
     bestScore: scores.length ? Math.max(...scores) : null,
+    thenApply: r.thenApply === true,
     updatedAt: r.updatedAt,
   };
 }
@@ -78,8 +84,11 @@ export async function latestTailor(uid: string, jobId: string): Promise<TailorRu
   return view(run);
 }
 
-/** Ask for a resume for this job: the prompt is the job page's own "tailor" prompt for this role. */
-export async function queueTailor(uid: string, jobId: string, track: string): Promise<TailorRunView | { error: string }> {
+/**
+ * Ask for a resume for this job: the prompt is the job page's own "tailor" prompt for this role.
+ * `thenApply` (the Apply button): start autofill with it afterwards, also when it was already being written.
+ */
+export async function queueTailor(uid: string, jobId: string, track: string, thenApply = false): Promise<TailorRunView | { error: string }> {
   const [job, profile, prefs, bases] = await Promise.all([getJob(uid, jobId), getProfile(uid), getPreferences(uid), getBaseResumes(uid)]);
   if (!job) return { error: "That job isn't in your feed." };
   const t = asTrack(track);
@@ -88,7 +97,10 @@ export async function queueTailor(uid: string, jobId: string, track: string): Pr
 
   const runs = await load(uid);
   const active = runs.find((r) => r.jobId === jobId && TAILOR_ACTIVE.includes(r.status));
-  if (active) return view(active);
+  if (active) {
+    if (!thenApply || active.thenApply) return view(active);
+    return view((await update(uid, active.id, (r) => void (r.thenApply = true))) ?? active);
+  }
 
   const jobInput = {
     title: job.title,
@@ -108,6 +120,7 @@ export async function queueTailor(uid: string, jobId: string, track: string): Pr
     message: "Waiting for the helper on your Mac…",
     prompt: `${buildJobPrompt("tailor", { job: jobInput, analysis, track: t, baseResume: base, profile })}\n\n${FULL_PAGE_RULE}`,
     tries: [],
+    thenApply,
     createdAt: now,
     updatedAt: now,
   };
@@ -190,6 +203,10 @@ export async function reportTry(uid: string, runId: string, input: { reply?: str
       const pages = "pdf" in padded ? pdfPages(padded.pdf) : null;
       if (pages !== null) fullPage = pages > 1;
     }
+    // Compiling takes a while: see what you pressed meanwhile (Cancel, or Apply) instead of saving over it.
+    const latest = (await load(uid)).find((r) => r.id === runId);
+    if (latest?.status !== "writing") return { done: true, message: "Cancelled on the site." };
+    run.thenApply = latest.thenApply;
     const compiles = !problem || onePage === false;
     if (!problem && fullPage === false) problem = UNDERFILL_PROBLEM;
     tryRecord = { at, score: score.score, problem };
@@ -199,7 +216,7 @@ export async function reportTry(uid: string, runId: string, input: { reply?: str
     if (!problem && (score.score === null || meetsTarget(score))) {
       run.tries.push(tryRecord);
       await store(uid, runs);
-      const done = await finish(uid, runId, score.score === null ? "Saved. (This posting names no skills the screener knows, so it couldn't be scored.)" : `Saved: scored ${score.score} (skills ${Math.round(score.parts.skills)}/45, one full page) on try ${attempt}.`);
+      const done = await finish(uid, runId, score.score === null ? "Saved. (This posting names no skills the screener knows, so it couldn't be scored.)" : `Saved: scored ${score.score} (skills ${Math.round(score.parts.skills)}/45, one full page) on try ${attempt}.`, true);
       return { done: true, message: done?.message ?? "" };
     }
   }
@@ -208,7 +225,7 @@ export async function reportTry(uid: string, runId: string, input: { reply?: str
   if (attempt >= MAX_TRIES) {
     await store(uid, runs);
     const best = run.best?.score;
-    const done = await finish(uid, runId, best != null ? `Best was ${best} (skills ${run.best?.skills ?? "–"}/45, needs ${SKILLS_TARGET}${run.best?.onePage === false ? "; runs past 1 page" : run.best?.fullPage === false ? "; page not full" : ""}) after ${attempt} tries; saved that one. Check its tips below.` : `No usable resume after ${attempt} tries.`);
+    const done = await finish(uid, runId, best != null ? `Best was ${best} (skills ${run.best?.skills ?? "–"}/45, needs ${SKILLS_TARGET}${run.best?.onePage === false ? "; runs past 1 page" : run.best?.fullPage === false ? "; page not full" : ""}) after ${attempt} tries; saved that one. Check its tips below.` : `No usable resume after ${attempt} tries.`, true);
     return { done: true, message: done?.message ?? "" };
   }
   run.message = `Try ${attempt} scored ${tryRecord.score ?? "–"}${tryRecord.problem ? ` (${tryRecord.problem.slice(0, 80)})` : ""}. Claude is fixing it (try ${attempt + 1})…`;
@@ -217,21 +234,41 @@ export async function reportTry(uid: string, runId: string, input: { reply?: str
   return { done: false, feedback, attempt: attempt + 1 };
 }
 
-/** End a run: save its best try to the job, and say how it went. */
-async function finish(uid: string, runId: string, message: string): Promise<Run | null> {
-  const runs = await load(uid);
-  const run = runs.find((r) => r.id === runId);
+/** After Apply: fill the form with the resume just written. Returns what to tell you about it. */
+async function fillWith(uid: string, run: Run, resumeId: string): Promise<string> {
+  if (run.best?.onePage === false) return "The form wasn't opened, because this resume runs past one page. Shorten it or tailor again, then press Apply.";
+  const [job, last] = await Promise.all([getJob(uid, run.jobId), latestRun(uid, run.jobId)]);
+  if (!job || job.closedAt || job.status === "applied") return "The form wasn't opened: this job is closed or already applied.";
+  if (last && ACTIVE_RUN.includes(last.status)) return "Autofill was already going for this job, so it was left alone.";
+  const out = await queueRun(uid, run.jobId, resumeId);
+  return "error" in out ? `Autofill couldn't start: ${out.error}` : "Now the form opens in Chrome.";
+}
+
+/**
+ * End a run: save its best try to the job, and say how it went. `written`: Claude got to the end of
+ * its tries, so a run started by Apply goes on to autofill. (Not after a failure or a helper that
+ * went quiet: a form opening long after you pressed Apply would come out of nowhere.)
+ */
+async function finish(uid: string, runId: string, message: string, written = false): Promise<Run | null> {
+  const run = (await load(uid)).find((r) => r.id === runId);
   if (!run) return null;
+  let resumeId = run.resumeId;
   if (run.best) {
     const label = `Claude on Mac${run.best.score !== null ? ` · ${run.best.score}` : ""}`;
-    const id = await insertResumeVersion(uid, { track: run.track, content: run.best.latex, label, jobId: run.jobId });
-    if (id) run.resumeId = id;
+    resumeId = (await insertResumeVersion(uid, { track: run.track, content: run.best.latex, label, jobId: run.jobId })) || resumeId;
   }
-  run.status = run.resumeId ? "done" : "error";
-  run.message = message;
-  delete run.best;
-  run.prompt = ""; // not needed any more; keeps the stored state small
-  run.updatedAt = new Date().toISOString();
-  await store(uid, runs);
-  return run;
+  if (run.thenApply) {
+    if (!/[.!?)]$/.test(message)) message += ".";
+    if (resumeId && written) message += ` ${await fillWith(uid, run, resumeId)}`;
+    else if (resumeId) message += " The form wasn't opened. Press Apply to use the resume saved so far, or tailor again for a better one.";
+    else message += " The form wasn't opened. Press Apply to try again, or choose a resume under Autofill.";
+  }
+  // Read again: queueing the autofill can take a few seconds, and other runs may have moved meanwhile.
+  return update(uid, runId, (r) => {
+    r.resumeId = resumeId;
+    r.status = resumeId ? "done" : "error";
+    r.message = message;
+    delete r.best;
+    r.prompt = ""; // not needed any more; keeps the stored state small
+  });
 }

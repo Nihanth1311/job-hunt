@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { answerAutofill, autofillUpdate, cancelAutofill, confirmSubmitted, startAutofill } from "@/server/actions/autofill";
 import { ACTIVE_RUN, isCompanySpecific, PLATFORM_LABEL, type AutofillPlatform, type AutofillQuestion, type AutofillRunView } from "@/shared/autofill";
+import { JumpLink } from "../layout/jump-link";
 import { Button, Callout, Card, CardTitle, Icon, Spinner, buttonClass } from "../ui";
 
 type ResumeOption = { id: string; label: string; group: string };
@@ -25,6 +26,7 @@ export function AutofillCard({
   suggested,
   initialRun,
   initialOnline,
+  tailoring = false,
 }: {
   jobId: string;
   company: string;
@@ -34,6 +36,8 @@ export function AutofillCard({
   suggested: string | null;
   initialRun: AutofillRunView | null;
   initialOnline: boolean;
+  /** Apply was pressed and your Mac is still writing the resume; autofill starts after it. */
+  tailoring?: boolean;
 }) {
   const [run, setRun] = useState(initialRun);
   const [online, setOnline] = useState(initialOnline);
@@ -115,6 +119,14 @@ export function AutofillCard({
           {run && (run.status === "error" || run.status === "cancelled") && (
             <Callout tone={run.status === "error" ? "bad" : "neutral"} className="mb-3">
               {run.message || (run.status === "error" ? "The last autofill stopped." : "Cancelled.")}
+            </Callout>
+          )}
+          {tailoring && (
+            <Callout className="mb-3 text-sm">
+              Your Mac is tailoring a resume for this job first. The form opens by itself when it&apos;s done.{" "}
+              <JumpLink to="mac-tailor" className="font-medium underline">
+                See progress
+              </JumpLink>
             </Callout>
           )}
           <p className="mb-3 text-sm text-muted">{HOW[platform]}</p>

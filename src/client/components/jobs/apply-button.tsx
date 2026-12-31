@@ -7,46 +7,52 @@ import { applyJob } from "@/server/actions/autofill";
 import { Button, Icon, Spinner } from "../ui";
 
 /**
- * Apply in one press: picks the resume for this job and has the extension fill the form in your
- * Chrome. It never submits: you check the form and press Submit there. `onPage` is the job's own
- * page, which already shows the Autofill card with the progress; from a list it opens that page.
+ * Apply in one press: your Mac tailors a resume for this job, then the extension fills the form in
+ * your Chrome with it. It never submits: you check the form and press Submit there. `onPage` is the
+ * job's own page, which shows the progress; from a list it opens that page.
  */
 export function ApplyButton({ jobId, onPage = false }: { jobId: string; onPage?: boolean }) {
   const router = useRouter();
   const [pending, start] = useTransition();
-  const [error, setError] = useState("");
-  const card = `/jobs/${jobId}#autofill`;
+  const [problem, setProblem] = useState<{ error: string; usual?: boolean } | null>(null);
 
-  const apply = () =>
+  const apply = (usual: boolean) =>
     start(async () => {
-      setError("");
-      const out = await applyJob(jobId).catch(() => ({ error: "Couldn't reach Job Hunt. Try again." }));
-      if ("error" in out) setError(out.error);
-      else if (onPage) document.getElementById("autofill")?.scrollIntoView({ block: "start" });
-      else router.push(card);
+      setProblem(null);
+      const out = await applyJob(jobId, usual).catch(() => ({ error: "Couldn't reach Job Hunt. Try again." }));
+      if ("error" in out) return setProblem(out);
+      const card = "tailor" in out ? "mac-tailor" : "autofill";
+      if (onPage) document.getElementById(card)?.scrollIntoView({ block: "start" });
+      else router.push(`/jobs/${jobId}#${card}`);
     });
 
   return (
     <>
-      {/* data-jh-apply: the extension starts at once when it sees this pressed (extension/src/content.ts). */}
+      {/* data-jh-apply: the extension looks for work at once when it sees this pressed (extension/src/content.ts). */}
       <Button
         variant="primary"
         size="sm"
         data-jh-apply
         disabled={pending}
-        onClick={apply}
-        title="Fill the application form in your Chrome with the Job Hunt Autofill extension. You check it and press Submit."
+        onClick={() => apply(false)}
+        title="Your Mac tailors a resume for this job, then the form is filled in your Chrome. You check it and press Submit."
       >
         {pending ? <Spinner /> : <Icon name="monitor" className="size-3.5" />}
         Apply
       </Button>
-      {error && (
-        <p role="alert" className="order-last basis-full text-sm text-bad">
-          {error}{" "}
-          <Link href={card} className="font-medium underline">
-            Open Autofill
-          </Link>
-        </p>
+      {problem && (
+        <div role="alert" className="order-last flex basis-full flex-wrap items-center gap-2 text-sm text-bad">
+          <span>{problem.error}</span>
+          {problem.usual ? (
+            <Button size="sm" data-jh-apply disabled={pending} onClick={() => apply(true)}>
+              Use my usual resume
+            </Button>
+          ) : (
+            <Link href={`/jobs/${jobId}#autofill`} className="font-medium underline">
+              Open Autofill
+            </Link>
+          )}
+        </div>
       )}
     </>
   );
