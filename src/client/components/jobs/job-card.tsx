@@ -8,6 +8,7 @@ import { experienceLabel } from "@/shared/core/classify";
 import { siteLabel, sourceLabel } from "@/shared/core/links";
 import type { JobListItem } from "@/shared/types";
 import { timeAgo } from "@/shared/format";
+import { ApplyButton } from "./apply-button";
 import { CheckOnGoogle } from "./check-on-google";
 import { FitLine } from "./fit-line";
 import { JobActions } from "./job-actions";
@@ -29,6 +30,8 @@ export function JobCard({ job, googleQuota }: { job: JobListItem; googleQuota?: 
   const source = sourceLabel(job);
   const when = job.postedAt ?? job.firstSeenAt;
   const page = `/jobs/${job.id}`;
+  const target = applyTarget(job);
+  const canApply = !!target && target.platform !== "board" && !job.closedAt && (job.status === "new" || job.status === "saved");
 
   return (
     <Card className="lift p-4 sm:p-5">
@@ -103,11 +106,12 @@ export function JobCard({ job, googleQuota }: { job: JobListItem; googleQuota?: 
             className="mt-4 border-t border-line pt-4 max-sm:[&>*]:grow"
             leading={
               <>
-                <Link href={`${page}#tailor`} className={buttonClass("primary", "sm")}>
+                {canApply && <ApplyButton jobId={job.id} />}
+                <Link href={`${page}#tailor`} className={buttonClass(canApply ? "secondary" : "primary", "sm")}>
                   <Icon name="sparkles" className="size-3.5" />
                   Tailor resume
                 </Link>
-                {applyTarget(job) && (
+                {target && !canApply && (
                   <Link href={`${page}#autofill`} className={buttonClass("secondary", "sm")} title="Fill the application form in your Chrome with the Job Hunt Autofill extension">
                     <Icon name="monitor" className="size-3.5" />
                     Autofill

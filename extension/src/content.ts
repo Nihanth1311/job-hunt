@@ -483,14 +483,14 @@ async function tick(force = false) {
   }
 }
 
-/** On your Job Hunt site: pressing Autofill (or answering its questions) starts the run at once. */
+/** On your Job Hunt site: pressing Apply or Autofill (or answering its questions) starts the run at once. */
 function watchJobHunt() {
   void send({ type: "poll" });
   document.addEventListener(
     "click",
     (e) => {
       const b = (e.target as Element | null)?.closest?.("button, a");
-      if (b && (b.closest("#autofill") || /^(autofill|autofill again|carry on)\b/i.test((b.textContent ?? "").trim()))) void send({ type: "poll" });
+      if (b && (b.closest("#autofill") || b.hasAttribute("data-jh-apply") || /^(autofill|autofill again|carry on)\b/i.test((b.textContent ?? "").trim()))) void send({ type: "poll" });
     },
     true,
   );

@@ -2,10 +2,10 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { and, desc, eq } from "drizzle-orm";
 import { isJobBoard, looksLikeCompanySite } from "@/shared/core/links";
-import type { AutofillRunView } from "@/shared/autofill";
+import { ACTIVE_RUN, type AutofillRunView } from "@/shared/autofill";
 import { getDb, schema } from "../db";
 import type { Job } from "../db/schema";
-import { queueRun } from "./autofill";
+import { latestRun, queueRun } from "./autofill";
 import { insertJobs, toNewJob } from "./jobs";
 import { getResumePdf } from "./resume-files";
 import { getPreferences, getProfile } from "./settings";
@@ -80,15 +80,15 @@ export function matchJob(jobs: Pick<Job, "id" | "url" | "companyUrl">[], pageUrl
   return null;
 }
 
-/** The resume for this job: one made for it, else your newest base resume for its kind of role, else any base resume. Only ones with a PDF. */
-async function pickResume(uid: string, job: Job): Promise<string | null> {
+/** The resume for this job: one made for it, else your newest base resume for its kind of role, else (with `anyBase`) any base resume. Only ones with a PDF. */
+async function pickResume(uid: string, job: Job, anyBase = true): Promise<string | null> {
   const db = await getDb();
   const all = await db
     .select({ id: schema.resumeVersions.id, isBase: schema.resumeVersions.isBase, jobId: schema.resumeVersions.jobId, track: schema.resumeVersions.track })
     .from(schema.resumeVersions)
     .where(eq(schema.resumeVersions.userId, uid))
     .orderBy(desc(schema.resumeVersions.createdAt));
-  const order = [...all.filter((r) => r.jobId === job.id), ...all.filter((r) => r.isBase && r.track === job.track), ...all.filter((r) => r.isBase)];
+  const order = [...all.filter((r) => r.jobId === job.id), ...all.filter((r) => r.isBase && r.track === job.track), ...(anyBase ? all.filter((r) => r.isBase) : [])];
   for (const r of order.slice(0, 6)) {
     const pdf = await getResumePdf(uid, r.id).catch(() => null);
     if (pdf && !("error" in pdf)) return r.id;
@@ -129,4 +129,22 @@ export async function queueRunForPage(uid: string, page: { url: string; title: s
   if (!resumeId) return { error: NO_RESUME };
   const out = await queueRun(uid, job.id, resumeId);
   return "error" in out ? out : { run: out.run, added };
+}
+
+/**
+ * The Apply button: autofill this job with its own resume, or the base resume for its kind of role.
+ * Never one for another kind of role: you didn't choose it, so you're asked to. An autofill already
+ * going for this job is kept, so a second press doesn't close a half-filled form.
+ */
+export async function applyToJob(uid: string, jobId: string): Promise<{ run: AutofillRunView } | { error: string }> {
+  const db = await getDb();
+  const [job] = await db.select().from(schema.jobs).where(and(eq(schema.jobs.id, jobId), eq(schema.jobs.userId, uid)));
+  if (!job) return { error: "This job isn't in your feed any more." };
+  if (job.closedAt) return { error: "This job has closed." };
+  if (job.status === "applied") return { error: "You've already applied to this job." };
+  const last = await latestRun(uid, jobId);
+  if (last && ACTIVE_RUN.includes(last.status)) return { run: last };
+  const resumeId = await pickResume(uid, job, false);
+  if (!resumeId) return { error: "No resume with a PDF for this kind of role. Choose one yourself." };
+  return queueRun(uid, jobId, resumeId);
 }

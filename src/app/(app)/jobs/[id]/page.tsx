@@ -3,6 +3,7 @@ import Link from "next/link";
 import { JobsLink } from "@/client/components/layout/jobs-memory";
 import { notFound, redirect } from "next/navigation";
 import { adoptSharedJob } from "@/server/services/jobs";
+import { ApplyButton } from "@/client/components/jobs/apply-button";
 import { AutofillCard } from "@/client/components/jobs/autofill-card";
 import { FitLine } from "@/client/components/jobs/fit-line";
 import { JobAbout } from "@/client/components/jobs/job-about";
@@ -69,6 +70,7 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
   // Autofill: every resume that is (or can become) a PDF. Made for this job first, then base
   // resumes (this job's role type first, newest first), then the ones made for other jobs.
   const target = await resolveApplyTarget(job);
+  const canApply = !!target && target.platform !== "board" && !job.closedAt && (job.status === "new" || job.status === "saved");
   const trackName = (t: string) => TRACK_LABEL[t as Track] ?? t;
   const day = (d: Date) => d.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
   const text = (r: { isLatex: boolean; hasFile: boolean }) => (r.isLatex || r.hasFile ? "" : " · text, made into a PDF");
@@ -164,10 +166,13 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
               className="mt-5 border-t border-line pt-5 max-sm:[&>*]:grow"
               applied
               leading={
-                <JumpLink to="tailor" className={buttonClass("primary", "sm")}>
-                  <Icon name="sparkles" className="size-3.5" />
-                  Tailor resume
-                </JumpLink>
+                <>
+                  {canApply && <ApplyButton jobId={job.id} onPage />}
+                  <JumpLink to="tailor" className={buttonClass(canApply ? "secondary" : "primary", "sm")}>
+                    <Icon name="sparkles" className="size-3.5" />
+                    Tailor resume
+                  </JumpLink>
+                </>
               }
             />
           </div>
@@ -215,7 +220,8 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
               company={job.company}
               platform={target?.platform ?? null}
               resumes={autofillResumes}
-              key={madeForJob ?? "none"}
+              // A run started by Apply (above) shows here too.
+              key={`${madeForJob ?? "none"} ${lastRun?.id ?? "none"}`}
               suggested={madeForJob ?? lastRun?.resumeId ?? autofillResumes[0]?.id ?? null}
               initialRun={lastRun}
               initialOnline={extensionOnline(uid)}
